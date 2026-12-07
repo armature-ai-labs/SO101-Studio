@@ -46,7 +46,7 @@ Inspired by the NexARM Host PC software architecture shown in your screenshot:
 Arm Mujoco training/
 ├── mujoco_env/
 │   ├── models/
-│   │   └── so100.xml            # High-fidelity MuJoCo MJCF model of SO-100
+│   │   └── so101/               # TheRobotStudio's SO-101 MJCF (so101_new_calib.xml), meshes, Apache-2.0
 │   ├── so100_env.py             # Gymnasium/MuJoCo simulation environment
 │   └── train_session.py         # Policy gradient reaching & training engine
 ├── hardware/

@@ -1,0 +1,34 @@
+/* The one hover/focus explanation tooltip (js/explain.js). Colours follow the theme variables in style.css. */
+.explain-tip {
+  position: fixed;
+  z-index: 2147483000;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 6px 8px;
+  background: var(--panel, #fff);
+  color: var(--ink, #111110);
+  border: 1px solid var(--rule-strong, rgb(17 17 16 / 35%));
+  border-radius: 3px;
+  font: 11.5px/1.45 "Space Mono", monospace;
+  text-align: left;
+  pointer-events: none;
+  animation: explain-fade-in 120ms ease-out;
+}
+.explain-tip[hidden] { display: none; }
+.explain-live {
+  display: block;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--rule, rgb(17 17 16 / 17%));
+  color: var(--muted, #6b6862);
+}
+.explain-live[hidden] { display: none; }
+@keyframes explain-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .explain-tip { animation: none; }
+}

@@ -1,0 +1,226 @@
+/* Settings button (header, right end) and the right-side Settings panel. Colours follow the theme variables in style.css. */
+.btn-settings {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink, #111110);
+  border: 1px solid var(--rule-strong, rgb(17 17 16 / 35%));
+  border-radius: 3px;
+  cursor: pointer;
+}
+.btn-settings:hover { background: color-mix(in srgb, var(--ink, #111110) 8%, transparent); }
+.btn-settings:focus-visible { outline: 2px solid var(--accent, #e0703a); outline-offset: 1px; }
+.btn-settings svg,
+.settings-close svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.settings-dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(360px, 100vw);
+  height: 100%;
+  max-width: 100vw;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--panel, #fff);
+  color: var(--ink, #111110);
+  border: 0;
+  border-left: 1px solid var(--rule-strong, rgb(17 17 16 / 35%));
+  font: 12px/1.5 "Space Mono", monospace;
+}
+.settings-dialog[open] { animation: settings-slide-in 160ms ease-out; }
+.settings-dialog::backdrop { background: rgb(0 0 0 / 30%); }
+@keyframes settings-slide-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-dialog[open] { animation: none; }
+}
+
+.settings-inner {
+  min-height: 100%;
+  padding: 16px 20px;
+  box-sizing: border-box;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule-strong, rgb(17 17 16 / 35%));
+}
+.settings-title,
+.settings-section-title {
+  margin: 0;
+  padding: 0;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-weight: 500;
+  color: var(--ink, #111110);
+}
+.settings-title { font-size: 18px; }
+.settings-section-title {
+  margin: 18px 0 6px;
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.settings-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink, #111110);
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.settings-close:hover { border-color: var(--rule-strong, rgb(17 17 16 / 35%)); }
+.settings-close:focus-visible { outline: 2px solid var(--accent, #e0703a); outline-offset: 1px; }
+
+.settings-flag {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule, rgb(17 17 16 / 17%));
+}
+.settings-flag-label { font-weight: 700; cursor: pointer; }
+.settings-flag-desc { margin: 2px 0 0; color: var(--muted, #6b6862); font-size: 11.5px; }
+
+/* A checkbox drawn as a switch: hairline track, ink knob; signal orange when on. */
+.settings-switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 18px;
+  margin: 2px 0 0;
+  border: 1px solid var(--rule-strong, rgb(17 17 16 / 35%));
+  border-radius: 9px;
+  background: var(--panel, #fff);
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
+}
+.settings-switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink, #111110);
+  transition: transform 120ms;
+}
+.settings-switch:checked { background: var(--accent-ink, #B4501F); border-color: var(--accent-ink, #B4501F); }
+.settings-switch:checked::before { background: var(--panel, #fff); transform: translateX(16px); }
+.settings-switch:focus-visible { outline: 2px solid var(--accent, #e0703a); outline-offset: 2px; }
+
+/* Theme: three segments in one hairline box; the chosen one is filled signal orange. */
+.settings-theme {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--rule-strong, rgb(17 17 16 / 35%));
+  border-radius: 3px;
+}
+.settings-theme legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.settings-theme label {
+  flex: 1;
+  position: relative;
+  padding: 6px 0;
+  text-align: center;
+  cursor: pointer;
+}
+.settings-theme label + label { border-left: 1px solid var(--rule-strong, rgb(17 17 16 / 35%)); }
+.settings-theme input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.settings-theme label:has(input:checked) { background: var(--accent-ink, #B4501F); color: var(--panel, #fff); }
+.settings-theme label:has(input:focus-visible) { outline: 2px solid var(--accent, #e0703a); outline-offset: 1px; }
+.settings-theme-desc { margin: 6px 0 0; color: var(--muted, #6b6862); font-size: 11.5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-switch,
+  .settings-switch::before { transition: none; }
+}
+
+/* Arm assignment (settings.js buildAssignmentSection): one row per role, select, Identify, then its result. */
+.settings-assign-desc,
+.settings-assign-viewonly { margin: 0 0 8px; color: var(--muted, #6b6862); font-size: 11.5px; }
+.settings-assign-viewonly { color: var(--bad, #c44a2a); }
+.assign-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule, rgb(17 17 16 / 17%));
+}
+.assign-label { font-weight: 700; }
+.assign-select { width: 100%; }
+.assign-select:disabled,
+.settings-assign .btn-small:disabled { cursor: not-allowed; }
+.assign-select.is-identified { border-color: var(--accent-ink, #b4501f); box-shadow: 0 0 0 1px var(--accent-ink, #b4501f); }
+.assign-missing {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  padding: 0 6px;
+  border: 1px solid var(--bad, #c44a2a);
+  border-radius: 3px;
+  color: var(--bad, #c44a2a);
+  font-size: 10.5px;
+}
+.assign-result {
+  grid-column: 1 / -1;
+  padding: 6px 8px;
+  background: var(--accent-soft, rgb(224 112 58 / 10%));
+  border-radius: 3px;
+  font-size: 11.5px;
+}
+.assign-result .assign-to { margin-left: 4px; margin-top: 4px; }
+.assign-moved { color: var(--accent-ink, #b4501f); }
+.settings-assign .btn-small svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.assign-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; }
+.assign-status { color: var(--muted, #6b6862); font-size: 11.5px; }
+.assign-connect-results { margin: 8px 0 0; padding: 0; list-style: none; font-size: 11.5px; }
+.assign-connect-results .is-ok { color: var(--good, #3f5430); }
+.assign-connect-results .is-bad { color: var(--bad, #c44a2a); }

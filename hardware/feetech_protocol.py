@@ -47,6 +47,7 @@ ADDR_PRESENT_SPEED = 0x3A       # 2 bytes
 ADDR_PRESENT_LOAD = 0x3C        # 2 bytes
 ADDR_PRESENT_VOLTAGE = 0x3E     # 1 byte
 ADDR_PRESENT_TEMPERATURE = 0x3F # 1 byte
+ADDR_PRESENT_CURRENT = 0x45     # 2 bytes (6.5 mA units)
 
 def calc_checksum(byte_list):
     return (~sum(byte_list)) & 0xFF
@@ -84,8 +85,11 @@ def parse_response(raw_bytes):
         return None
     return servo_id, err_code, data
 
+def packet_read(servo_id, addr, length):
+    return build_packet(servo_id, INST_READ, [addr, length])
+
 def packet_read_position(servo_id):
-    return build_packet(servo_id, INST_READ, [ADDR_PRESENT_POSITION, 2])
+    return packet_read(servo_id, ADDR_PRESENT_POSITION, 2)
 
 def packet_write_position(servo_id, position_ticks, speed=0, acc=0):
     pos_low = position_ticks & 0xFF

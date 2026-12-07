@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script>(function(){var t='dark';try{t=localStorage.getItem('studio.theme')||'dark'}catch(e){}if(t==='system')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t==='light'?'light':'dark'})()</script>
+  <link rel="icon" type="image/svg+xml" href="/assets/brand/icon-light-512.svg">
+  <title>SO-ARM101 Calibrator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Space+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/calibrator/calibrator.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/js/libs/three.module.js",
+      "three/addons/": "/js/libs/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-logo" role="img" aria-label="Armature AI Labs"></span>
+      <span class="brand-badge" aria-hidden="true">SO-ARM101 Calibrator</span>
+      <h1 class="visually-hidden">SO-ARM101 Calibrator</h1>
+    </div>
+    <div class="header-actions">
+      <span id="mode-pill" class="status-pill" hidden></span>
+      <span id="view-pill" class="status-pill" hidden>View only</span>
+      <button id="btn-theme" class="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch to light theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div class="viewport-column">
+      <div class="viewport-container">
+        <canvas id="canvas3d"></canvas>
+        <div class="viewport-overlay">
+          <div class="overlay-card" id="scene-legend"></div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="sidebar-panel">
+      <section class="tab-pane active">
+        <div class="pane-header">
+          <h2 class="pane-title">Calibrate</h2>
+          <span class="field-label" id="step-count"></span>
+        </div>
+        <ol class="stepper" id="stepper"></ol>
+        <div id="outcome" class="outcome" hidden></div>
+        <div id="step-body" class="step-body"></div>
+        <p id="notice" class="notice" role="alert" hidden></p>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="/js/theme.js"></script>
+  <script type="module" src="/calibrator/calibrator.js"></script>
+</body>
+</html>

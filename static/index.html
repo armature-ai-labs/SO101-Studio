@@ -3,8 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script>(function(){var t='dark';try{t=localStorage.getItem('studio.theme')||'dark'}catch(e){}if(t==='system')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t==='light'?'light':'dark'})()</script>
+  <link rel="icon" type="image/svg+xml" href="assets/brand/icon-light-512.svg">
   <title>SO-ARM101 Studio - Dual Arm Controller & MuJoCo RL Suite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Space+Mono:wght@400;700&display=swap">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/cameras.css">
+  <link rel="stylesheet" href="css/explain.css">
+  <link rel="stylesheet" href="css/settings.css">
+  <link rel="stylesheet" href="css/fullscreen.css">
+  <link rel="stylesheet" href="css/blocks.css">
   <script type="importmap">
   {
     "imports": {
@@ -19,45 +29,30 @@
   <!-- ==================== TOP NAVIGATION ==================== -->
   <header>
     <div class="brand">
-      <span class="brand-badge">SO-ARM101</span>
-      <div class="brand-title">
-        Robot Studio & MuJoCo RL
-        <span class="brand-sub">ThinkRobotics Hugging Face LeRobot</span>
-      </div>
+      <span class="brand-logo" role="img" aria-label="Armature AI Labs"></span>
+      <span class="brand-badge" aria-hidden="true">SO-ARM101</span>
+      <h1 class="visually-hidden">SO-ARM101 Studio</h1>
     </div>
 
-    <!-- Mode Selector Tabs (Matching NexARM Reference) -->
     <nav class="header-tabs">
-      <button class="tab-btn active" data-tab="tab-calib">
-        <span>🎚️</span> Calibration & Range
-      </button>
-      <button class="tab-btn" data-tab="tab-servos">
-        <span>🎛️</span> Joint Control
-      </button>
-      <button class="tab-btn" data-tab="tab-teleop">
-        <span>🔄</span> Leader-Follower
-      </button>
-      <button class="tab-btn" data-tab="tab-ik">
-        <span>📐</span> Coordinate (IK)
-      </button>
-      <button class="tab-btn" data-tab="tab-action">
-        <span>🎬</span> Action Group
-      </button>
-      <button class="tab-btn" data-tab="tab-mujoco">
-        <span>🤖</span> MuJoCo Training
-      </button>
-      <button class="tab-btn" data-tab="tab-tuning">
-        <span>⚡</span> Servo Tuning & PID
-      </button>
+      <button class="tab-btn active" data-tab="tab-calib">Calibration & Range</button>
+      <button class="tab-btn" data-tab="tab-servos">Joint Control</button>
+      <button class="tab-btn" data-tab="tab-teleop">Leader-Follower</button>
+      <button class="tab-btn" data-tab="tab-ik">Coordinate (IK)</button>
+      <button class="tab-btn" data-tab="tab-action">Action Group</button>
+      <button class="tab-btn" data-tab="tab-mujoco">MuJoCo Training</button>
+      <button class="tab-btn" data-tab="tab-tuning">Servo Tuning & PID</button>
     </nav>
 
-    <!-- Quick Actions -->
     <div class="header-actions">
-      <button id="btn-home-all" class="btn-small btn-outline" title="Center all servos to 2048 ticks (0 deg)">
-        🏠 Home (Zero)
+      <button id="btn-home-all" class="btn-small btn-outline" title="Center all servos to 2048 ticks (0 deg)">Home (Zero)</button>
+      <button id="btn-estop" class="btn-small btn-red" title="Emergency Stop - Torque Off All">E-STOP</button>
+      <button id="btn-theme" class="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch to light theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       </button>
-      <button id="btn-estop" class="btn-small btn-red" title="Emergency Stop - Torque Off All">
-        🛑 E-STOP
+      <button id="btn-settings" class="btn-settings" type="button" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
     </div>
   </header>
@@ -66,11 +61,11 @@
   <div class="connection-bar">
     <!-- LEADER ARM (Teacher / Kinesthetic 1:147) -->
     <div class="conn-group">
-      <span class="conn-label label-leader">Leader Arm:</span>
+      <span class="conn-label label-leader">Leader</span>
       <select id="leader-port-select" class="port-select">
         <option value="">Scanning physical USB ports...</option>
       </select>
-      <button id="btn-refresh-ports" class="btn-small btn-outline" title="Scan USB Serial Ports">🔄</button>
+      <button id="btn-refresh-ports" class="btn-small btn-outline" title="Scan USB Serial Ports">Rescan</button>
       <button id="btn-connect-leader" class="btn-small btn-amber">Connect</button>
       <div id="leader-status" class="status-pill status-disconnected">
         <span class="status-dot"></span>
@@ -79,19 +74,17 @@
     </div>
 
     <!-- TELEOPERATION MIRROR TOGGLE -->
-    <div class="conn-group">
-      <button id="btn-auto-detect" class="btn-small btn-amber" title="Auto-Detect and Identify Leader vs Follower ports by motion">
-        🔍 Auto-Detect Arms
-      </button>
-      <button id="btn-toggle-mirror" class="btn-small btn-outline" style="border-color: var(--accent-amber); font-weight: 700;">
-        ⚡ Enable Mirror (Leader ➔ Follower)
-      </button>
+    <div class="conn-group conn-mirror">
+      <button id="btn-auto-detect" class="btn-small btn-amber" hidden title="Hidden: it can pick the wrong arm as follower (review finding 7)">Auto-Detect Arms</button>
+      <button id="btn-toggle-mirror" class="btn-small btn-outline" title="Leader moves, follower copies">Enable Mirror</button>
+      <button id="btn-align-guide" class="btn-small btn-outline align-btn" aria-expanded="false" title="How to move the leader to match the follower"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M22 12h-4M6 12H2M12 6V2M12 22v-4"/></svg>Align</button>
+      <div id="mirror-readiness" class="readiness" role="status" aria-label="Ready to mirror"></div>
       <span id="latency-badge" class="status-pill">Latency: -- ms</span>
     </div>
 
     <!-- FOLLOWER ARM (Active 1:345) -->
     <div class="conn-group">
-      <span class="conn-label label-follower">Follower Arm:</span>
+      <span class="conn-label label-follower">Follower</span>
       <select id="follower-port-select" class="port-select">
         <option value="">Scanning physical USB ports...</option>
       </select>
@@ -105,34 +98,38 @@
 
   <!-- ==================== MAIN WORKSPACE ==================== -->
   <main class="workspace">
-    <!-- 3D VIEWPORT -->
-    <section class="viewport-container">
-      <canvas id="canvas3d"></canvas>
+    <div class="viewport-column">
+      <!-- 3D VIEWPORT -->
+      <section class="viewport-container">
+        <canvas id="canvas3d"></canvas>
 
-      <!-- Kinematics & HUD Overlay -->
-      <div class="viewport-overlay">
-        <div class="overlay-card">
-          <strong>End-Effector Pose (FK)</strong>
-          <div>X: <span id="ee-x" style="color:var(--accent-blue)">+0.000</span> m</div>
-          <div>Y: <span id="ee-y" style="color:var(--accent-blue)">+0.342</span> m</div>
-          <div>Z: <span id="ee-z" style="color:var(--accent-blue)">+0.218</span> m</div>
+        <!-- Kinematics & HUD Overlay -->
+        <div class="viewport-overlay">
+          <div class="overlay-card">
+            <strong>End-Effector Pose (FK)</strong>
+            <div>X <span id="ee-x" class="num">+0.000</span> m</div>
+            <div>Y <span id="ee-y" class="num">+0.342</span> m</div>
+            <div>Z <span id="ee-z" class="num">+0.218</span> m</div>
+          </div>
+          <div class="overlay-card">
+            <strong>MuJoCo Simulation Engine</strong>
+            <div>Task <span id="hud-task-name" class="num num-accent">Trajectory Imitation</span></div>
+            <div>Tracking MSE <span id="hud-tracking-mse" class="num num-good">0.000</span> deg²</div>
+            <div>Target Dist <span id="hud-dist" class="num">0.124</span> m</div>
+          </div>
         </div>
-        <div class="overlay-card">
-          <strong>MuJoCo Simulation Engine</strong>
-          <div>Task: <span id="hud-task-name" style="color:var(--accent-amber)">Trajectory Imitation</span></div>
-          <div>Tracking MSE: <span id="hud-tracking-mse" style="color:var(--accent-green)">0.000</span> deg²</div>
-          <div>Target Dist: <span id="hud-dist" style="color:var(--accent-blue)">0.124</span> m</div>
-        </div>
-      </div>
 
-      <!-- Camera View Buttons -->
-      <div class="viewport-controls">
-        <button class="btn-small btn-outline" onclick="window.robotViewer.setView('perspective')">Perspective</button>
-        <button class="btn-small btn-outline" onclick="window.robotViewer.setView('front')">Front</button>
-        <button class="btn-small btn-outline" onclick="window.robotViewer.setView('top')">Top</button>
-        <button class="btn-small btn-outline" onclick="window.robotViewer.setView('side')">Side</button>
-      </div>
-    </section>
+        <!-- Camera View Buttons -->
+        <div class="viewport-controls">
+          <button class="btn-small btn-outline" onclick="window.robotViewer.setView('perspective')">Perspective</button>
+          <button class="btn-small btn-outline" onclick="window.robotViewer.setView('front')">Front</button>
+          <button class="btn-small btn-outline" onclick="window.robotViewer.setView('top')">Top</button>
+          <button class="btn-small btn-outline" onclick="window.robotViewer.setView('side')">Side</button>
+        </div>
+      </section>
+
+      <section id="camera-panel" class="panel camera-panel" aria-label="Cameras"></section>
+    </div>
 
     <!-- RIGHT SIDEBAR PANELS -->
     <aside class="sidebar-panel">
@@ -140,56 +137,44 @@
       <!-- ==================== TAB 0: INITIAL CALIBRATION & RANGE SETUP ==================== -->
       <div id="tab-calib" class="tab-pane active">
         <div class="pane-header">
-          <span class="pane-title">🎚️ Initial Calibration & Range Setup</span>
-          <span class="status-pill status-connected" style="font-size:10px;">Step 1: Setup</span>
+          <span class="pane-title">Initial Calibration & Range Setup</span>
+          <span class="status-pill status-connected">Step 1: Setup</span>
         </div>
 
-        <div class="servo-card" style="border-left: 4px solid var(--accent-amber);">
-          <div style="font-size: 13px; font-weight: 700; margin-bottom: 6px;">
-            1. Zero-Point Homing & Alignment
-          </div>
-          <p style="font-size: 11px; color: var(--text-muted); line-height: 1.5;">
+        <div class="servo-card card-accent">
+          <div class="card-title">1. Zero-Point Homing & Alignment</div>
+          <p class="card-text">
             Align the arm into the 90° upright calibration pose. Click below to burn the current joint positions as 2048 zero-offset ticks into STS3215 EEPROM.
           </p>
-          <div style="display:flex; gap:8px; margin-top:8px;">
-            <button id="btn-zero-calib" class="btn-small btn-amber" style="flex:1;">
-              🎯 Set Mechanical Zero (2048 Ticks)
-            </button>
+          <div class="row">
+            <button id="btn-zero-calib" class="btn-small btn-amber grow">Set Mechanical Zero (2048 Ticks)</button>
           </div>
         </div>
 
-        <div class="servo-card" style="border-left: 4px solid var(--accent-blue);">
-          <div style="font-size: 13px; font-weight: 700; margin-bottom: 6px;">
-            2. Range of Motion Sweep (Torque FREE)
-          </div>
-          <p style="font-size: 11px; color: var(--text-muted); line-height: 1.5;">
+        <div class="servo-card card-ink">
+          <div class="card-title">2. Range of Motion Sweep (Torque FREE)</div>
+          <p class="card-text">
             Release joint torques and manually sweep each arm joint through its full mechanical limits. The system automatically records minimum and maximum operational limits.
           </p>
-          <div style="display:flex; gap:8px; margin-top:8px;">
-            <button id="btn-start-range-sweep" class="btn-small btn-blue" style="flex:1;">
-              🔄 Start Range Sweep
-            </button>
-            <button id="btn-stop-range-sweep" class="btn-small btn-outline" style="flex:1;" disabled>
-              ⏹ Stop & Commit Limits
-            </button>
+          <div class="row">
+            <button id="btn-start-range-sweep" class="btn-small btn-blue grow">Start Range Sweep</button>
+            <button id="btn-stop-range-sweep" class="btn-small btn-outline grow" disabled>Stop & Commit Limits</button>
           </div>
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-top:10px; font-size:11px; padding:4px 2px;">
-            <span style="color:var(--text-muted); font-weight:600;">Live Calibration Display:</span>
-            <div style="display:flex; gap:6px;">
-              <button id="btn-calib-arm-follower" class="btn-small btn-blue" style="padding:2px 8px; font-size:10px;">Follower (Cyan)</button>
-              <button id="btn-calib-arm-leader" class="btn-small btn-outline" style="padding:2px 8px; font-size:10px;">Leader (Amber)</button>
+          <div class="row row-between">
+            <span class="field-label">Live Calibration Display</span>
+            <div class="row">
+              <button id="btn-calib-arm-follower" class="btn-small btn-blue">Follower (Ink)</button>
+              <button id="btn-calib-arm-leader" class="btn-small btn-outline">Leader (Amber)</button>
             </div>
           </div>
         </div>
 
-        <div id="calib-joints-container" class="servo-grid" style="margin-top:10px;">
+        <div id="calib-joints-container" class="servo-grid">
           <!-- 6 joint range cards injected dynamically -->
         </div>
 
-        <div style="margin-top:10px; display:flex; gap:8px;">
-          <button id="btn-save-calib" class="btn-small btn-amber" style="flex:1; padding:10px;">
-            💾 Save & Commit All Calibration to EEPROM
-          </button>
+        <div class="row">
+          <button id="btn-save-calib" class="btn-small btn-amber grow btn-tall">Save & Commit All Calibration to EEPROM</button>
         </div>
       </div>
 
@@ -197,7 +182,7 @@
       <div id="tab-servos" class="tab-pane">
         <div class="pane-header">
           <span class="pane-title">Direct Servo Control (STS3215)</span>
-          <div style="display:flex; gap:6px;">
+          <div class="row">
             <button id="btn-torque-all-on" class="btn-small btn-outline">Torque ON</button>
             <button id="btn-torque-all-off" class="btn-small btn-outline">Torque FREE</button>
           </div>
@@ -214,20 +199,14 @@
           <span class="pane-title">Bilateral Leader-Follower Teleoperation</span>
         </div>
 
-        <div class="servo-card" style="border-left: 4px solid var(--accent-amber);">
-          <div style="font-size: 13px; font-weight: 700; margin-bottom: 6px;">
-            Kinesthetic Teaching Mode (ThinkRobotics SO-ARM101)
-          </div>
-          <p style="font-size: 11px; color: var(--text-muted); line-height: 1.5;">
+        <div class="servo-card card-accent">
+          <div class="card-title">Kinesthetic Teaching Mode (ThinkRobotics SO-ARM101)</div>
+          <p class="card-text">
             Move the <strong>Leader Arm</strong> freely with your hands. The torque on the Leader is released, while the <strong>Follower Arm</strong> stiffly mirrors every gesture in real time with high fidelity.
           </p>
-          <div style="display:flex; gap:10px; margin-top:12px;">
-            <button id="btn-big-mirror" class="btn-small btn-amber" style="padding: 10px 18px; font-size: 13px;">
-              ▶ Start Live Teleoperation
-            </button>
-            <button id="btn-record-trajectory" class="btn-small btn-outline" style="padding: 10px 18px; font-size: 13px;">
-              ⏺ Record Demonstration
-            </button>
+          <div class="row">
+            <button id="btn-big-mirror" class="btn-small btn-amber btn-tall">Start Live Teleoperation</button>
+            <button id="btn-record-trajectory" class="btn-small btn-outline btn-tall">Record Demonstration</button>
           </div>
         </div>
 
@@ -242,18 +221,16 @@
           </div>
           <div class="metric-box">
             <div class="label">Leader Torque</div>
-            <div id="leader-torque-status" class="val" style="color:var(--accent-green)">FREE (Teaching)</div>
+            <div id="leader-torque-status" class="val val-good">FREE (Teaching)</div>
           </div>
           <div class="metric-box">
             <div class="label">Follower Torque</div>
-            <div id="follower-torque-status" class="val" style="color:var(--accent-blue)">ACTIVE (Holding)</div>
+            <div id="follower-torque-status" class="val val-ink">ACTIVE (Holding)</div>
           </div>
         </div>
 
-        <div style="display:flex; gap:8px;">
-          <button id="btn-export-lerobot" class="btn-small btn-outline" style="flex:1;">
-            💾 Export Hugging Face LeRobot Dataset (.json)
-          </button>
+        <div class="row">
+          <button id="btn-export-lerobot" class="btn-small btn-outline grow">Export Hugging Face LeRobot Dataset (.json)</button>
         </div>
       </div>
 
@@ -264,36 +241,34 @@
         </div>
 
         <div class="servo-card">
-          <div style="font-size: 12px; font-weight: 600; margin-bottom: 8px;">Target Coordinate Input ($X, Y, Z$)</div>
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size:11px;">
-            <div>
-              <span style="color:var(--text-muted)">Target X (m):</span>
-              <input type="number" id="ik-in-x" value="0.00" step="0.01" style="width:100%; background:var(--bg-panel); color:#fff; border:1px solid var(--border-color); padding:4px; border-radius:4px;">
-            </div>
-            <div>
-              <span style="color:var(--text-muted)">Target Y (m):</span>
-              <input type="number" id="ik-in-y" value="0.30" step="0.01" style="width:100%; background:var(--bg-panel); color:#fff; border:1px solid var(--border-color); padding:4px; border-radius:4px;">
-            </div>
-            <div>
-              <span style="color:var(--text-muted)">Target Z (m):</span>
-              <input type="number" id="ik-in-z" value="0.20" step="0.01" style="width:100%; background:var(--bg-panel); color:#fff; border:1px solid var(--border-color); padding:4px; border-radius:4px;">
-            </div>
+          <div class="card-title">Target Coordinate Input (X, Y, Z)</div>
+          <div class="field-grid">
+            <label class="field">
+              <span class="field-label">Target X (m)</span>
+              <input type="number" id="ik-in-x" value="0.00" step="0.01">
+            </label>
+            <label class="field">
+              <span class="field-label">Target Y (m)</span>
+              <input type="number" id="ik-in-y" value="0.30" step="0.01">
+            </label>
+            <label class="field">
+              <span class="field-label">Target Z (m)</span>
+              <input type="number" id="ik-in-z" value="0.20" step="0.01">
+            </label>
           </div>
-          <button id="btn-send-ik-coord" class="btn-small btn-amber" style="width:100%; margin-top:8px;">
-            Send Coordinate Command (Linear Motion)
-          </button>
+          <button id="btn-send-ik-coord" class="btn-small btn-amber btn-block">Send Coordinate Command (Linear Motion)</button>
         </div>
 
         <div class="servo-card">
-          <div style="font-size: 12px; font-weight: 600; margin-bottom: 8px;">End-Effector Cartesian Jogging</div>
-          
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center;">
+          <div class="card-title">End-Effector Cartesian Jogging</div>
+
+          <div class="jog-grid">
             <div></div>
             <button class="btn-small btn-outline ik-jog-btn" data-axis="y" data-dir="1">Y+ (Forward)</button>
             <div></div>
 
             <button class="btn-small btn-outline ik-jog-btn" data-axis="x" data-dir="-1">X- (Left)</button>
-            <div style="display:flex; flex-direction:column; gap:4px;">
+            <div class="jog-stack">
               <button class="btn-small btn-outline ik-jog-btn" data-axis="z" data-dir="1">Z+ (Up)</button>
               <button class="btn-small btn-outline ik-jog-btn" data-axis="z" data-dir="-1">Z- (Down)</button>
             </div>
@@ -304,9 +279,9 @@
             <div></div>
           </div>
 
-          <div style="margin-top: 14px; display:flex; align-items:center; justify-content:space-between;">
-            <span style="font-size:11px; color:var(--text-muted);">Step Size:</span>
-            <div style="display:flex; gap:4px;">
+          <div class="row row-between">
+            <span class="field-label">Step Size</span>
+            <div class="row row-tight">
               <button class="btn-small btn-outline step-size-btn active" data-step="0.005">5 mm</button>
               <button class="btn-small btn-outline step-size-btn" data-step="0.010">10 mm</button>
               <button class="btn-small btn-outline step-size-btn" data-step="0.025">25 mm</button>
@@ -315,10 +290,10 @@
         </div>
 
         <div class="servo-card">
-          <div style="font-size: 12px; font-weight: 600; margin-bottom: 8px;">Gripper Jaw Position</div>
+          <div class="card-title">Gripper Jaw Position</div>
           <div class="servo-slider-row">
             <input type="range" id="ik-gripper-slider" class="servo-slider" min="0" max="45" value="0">
-            <span id="ik-gripper-val" style="font-family:monospace; font-size:12px; width:40px;">0°</span>
+            <span id="ik-gripper-val" class="num slider-readout">0°</span>
           </div>
         </div>
       </div>
@@ -349,15 +324,15 @@
           </table>
         </div>
 
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button id="btn-play-action-group" class="btn-small btn-green">▶ Run Sequence</button>
-          <button id="btn-stop-action-group" class="btn-small btn-outline">⏹ Stop</button>
-          <button id="btn-clear-action-group" class="btn-small btn-outline">🗑️ Clear</button>
-          <label class="btn-small btn-outline" style="cursor: pointer;">
-            📂 Load JSON
+        <div class="row row-wrap">
+          <button id="btn-play-action-group" class="btn-small btn-green">Run Sequence</button>
+          <button id="btn-stop-action-group" class="btn-small btn-outline">Stop</button>
+          <button id="btn-clear-action-group" class="btn-small btn-outline">Clear</button>
+          <label class="btn-small btn-outline">
+            Load JSON
             <input type="file" id="input-load-action" accept=".json" style="display:none;">
           </label>
-          <button id="btn-save-action-group" class="btn-small btn-outline">💾 Save JSON</button>
+          <button id="btn-save-action-group" class="btn-small btn-outline">Save JSON</button>
         </div>
       </div>
 
@@ -368,13 +343,12 @@
           <span id="training-badge" class="status-pill">Status: IDLE</span>
         </div>
 
-        <!-- Task Selector -->
         <div class="servo-card">
-          <div style="font-size:12px; font-weight:600; margin-bottom:6px;">Select Benchmark Task:</div>
-          <select id="rl-task-select" class="port-select" style="width:100%;">
-            <option value="trajectory_imitation" selected>🎯 Trajectory Following & Imitation (Default: Warm-Started from Leader)</option>
-            <option value="reach">📍 3D Point Reaching & Hovering</option>
-            <option value="pick_and_place">📦 Cube Pick-and-Place into Color Bins</option>
+          <div class="card-title">Select Benchmark Task</div>
+          <select id="rl-task-select" class="port-select">
+            <option value="trajectory_imitation" selected>Trajectory Following & Imitation (Default: Warm-Started from Leader)</option>
+            <option value="reach">3D Point Reaching & Hovering</option>
+            <option value="pick_and_place">Cube Pick-and-Place into Color Bins</option>
           </select>
         </div>
 
@@ -397,19 +371,18 @@
           </div>
         </div>
 
-        <!-- Reward Chart -->
         <div class="chart-box">
-          <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 4px;">Reward & Loss Convergence (Last 25 Episodes)</div>
+          <div class="field-label">Reward & Loss Convergence (Last 25 Episodes)</div>
           <canvas id="reward-canvas"></canvas>
         </div>
 
-        <div style="display: flex; gap: 8px;">
-          <button id="btn-start-train" class="btn-small btn-green" style="flex:1;">▶ Start Training</button>
-          <button id="btn-stop-train" class="btn-small btn-outline" style="flex:1;">⏹ Pause</button>
-          <button id="btn-reset-train" class="btn-small btn-outline">🔄 Reset</button>
+        <div class="row">
+          <button id="btn-start-train" class="btn-small btn-green grow">Start Training</button>
+          <button id="btn-stop-train" class="btn-small btn-outline grow">Pause</button>
+          <button id="btn-reset-train" class="btn-small btn-outline">Reset</button>
         </div>
 
-        <p style="font-size: 11px; color: var(--text-muted); line-height: 1.4;">
+        <p class="card-text">
           The simulated SO-ARM101 learns to autonomously reproduce and smooth the teleoperated trajectories or reach 3D goals via policy gradient optimization with domain noise.
         </p>
       </div>
@@ -420,10 +393,9 @@
           <span class="pane-title">Precision Joint Tuning & EEPROM Settings</span>
         </div>
 
-        <!-- Target Servo Selector -->
         <div class="servo-card">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:12px; font-weight:600;">Select Target Servo:</span>
+          <div class="row row-between">
+            <span class="card-title">Select Target Servo</span>
             <select id="tuning-servo-select" class="port-select">
               <option value="1">ID 1: Shoulder Pan (Base)</option>
               <option value="2">ID 2: Shoulder Lift</option>
@@ -435,62 +407,59 @@
           </div>
         </div>
 
-        <!-- PID Tuning -->
         <div class="servo-card">
-          <div style="font-size:12px; font-weight:600; margin-bottom:8px;">PID Parameter Tuning (MuJoCo & STS3215 EEPROM)</div>
-          <div style="display:flex; flex-direction:column; gap:8px; font-size:11px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span>Proportional Gain ($P$):</span>
-              <div style="display:flex; align-items:center; gap:6px;">
-                <input type="range" id="tune-p" min="5" max="120" value="32" class="servo-slider" style="width:120px;">
-                <strong id="tune-p-val" style="width:30px;">32</strong>
+          <div class="card-title">PID Parameter Tuning (MuJoCo & STS3215 EEPROM)</div>
+          <div class="field-list">
+            <div class="row row-between">
+              <span class="field-label">Proportional Gain (P)</span>
+              <div class="row">
+                <input type="range" id="tune-p" min="5" max="120" value="32" class="servo-slider slider-fixed">
+                <strong id="tune-p-val" class="num slider-readout">32</strong>
               </div>
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span>Derivative Gain ($D$):</span>
-              <div style="display:flex; align-items:center; gap:6px;">
-                <input type="range" id="tune-d" min="0" max="60" value="0" class="servo-slider" style="width:120px;">
-                <strong id="tune-d-val" style="width:30px;">0</strong>
+            <div class="row row-between">
+              <span class="field-label">Derivative Gain (D)</span>
+              <div class="row">
+                <input type="range" id="tune-d" min="0" max="60" value="0" class="servo-slider slider-fixed">
+                <strong id="tune-d-val" class="num slider-readout">0</strong>
               </div>
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span>Integral Gain ($I$):</span>
-              <div style="display:flex; align-items:center; gap:6px;">
-                <input type="range" id="tune-i" min="0" max="40" value="0" class="servo-slider" style="width:120px;">
-                <strong id="tune-i-val" style="width:30px;">0</strong>
+            <div class="row row-between">
+              <span class="field-label">Integral Gain (I)</span>
+              <div class="row">
+                <input type="range" id="tune-i" min="0" max="40" value="0" class="servo-slider slider-fixed">
+                <strong id="tune-i-val" class="num slider-readout">0</strong>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Overload & Safety Protection -->
         <div class="servo-card">
-          <div style="font-size:12px; font-weight:600; margin-bottom:8px;">Overload Protection & Torque Limits</div>
-          <div style="display:flex; flex-direction:column; gap:8px; font-size:11px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span>Overload Torque Limit:</span>
-              <input type="number" id="tune-overload-limit" value="30" min="5" max="100" style="width:70px; background:var(--bg-panel); color:#fff; border:1px solid var(--border-color); padding:4px; border-radius:4px;">
+          <div class="card-title">Overload Protection & Torque Limits</div>
+          <div class="field-list">
+            <div class="row row-between">
+              <span class="field-label">Overload Torque Limit</span>
+              <input type="number" id="tune-overload-limit" class="input-short" value="30" min="5" max="100">
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span>Trigger Time (x10ms):</span>
-              <input type="number" id="tune-trigger-time" value="20" min="5" max="250" style="width:70px; background:var(--bg-panel); color:#fff; border:1px solid var(--border-color); padding:4px; border-radius:4px;">
+            <div class="row row-between">
+              <span class="field-label">Trigger Time (x10ms)</span>
+              <input type="number" id="tune-trigger-time" class="input-short" value="20" min="5" max="250">
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span>Max Torque (0..1000):</span>
-              <input type="number" id="tune-max-torque" value="1000" min="100" max="1000" step="50" style="width:70px; background:var(--bg-panel); color:#fff; border:1px solid var(--border-color); padding:4px; border-radius:4px;">
+            <div class="row row-between">
+              <span class="field-label">Max Torque (0..1000)</span>
+              <input type="number" id="tune-max-torque" class="input-short" value="1000" min="100" max="1000" step="50">
             </div>
           </div>
         </div>
 
-        <!-- Zero Offset Calibration -->
         <div class="servo-card">
-          <div style="font-size:12px; font-weight:600; margin-bottom:8px;">Zero-Offset Calibration</div>
-          <div style="display:flex; align-items:center; justify-content:space-between;">
-            <span style="font-size:11px;">Zero Offset (ticks):</span>
-            <input type="number" id="tune-offset" value="0" min="-1000" max="1000" style="width:70px; background:var(--bg-panel); color:#fff; border:1px solid var(--border-color); padding:4px; border-radius:4px;">
+          <div class="card-title">Zero-Offset Calibration</div>
+          <div class="row row-between">
+            <span class="field-label">Zero Offset (ticks)</span>
+            <input type="number" id="tune-offset" class="input-short" value="0" min="-1000" max="1000">
           </div>
-          <div style="display:flex; gap:6px; margin-top:10px;">
-            <button id="btn-apply-tuning" class="btn-small btn-amber" style="flex:1;">Write Tuning to EEPROM</button>
+          <div class="row">
+            <button id="btn-apply-tuning" class="btn-small btn-amber grow">Write Tuning to EEPROM</button>
             <button id="btn-read-tuning" class="btn-small btn-outline">Read Offset</button>
           </div>
         </div>
@@ -502,11 +471,9 @@
 
   <!-- ==================== FOOTER STATUS BAR ==================== -->
   <footer>
-    <div style="display:flex; gap:16px;">
+    <div class="footer-items">
       <span>MuJoCo 4.0.1 Simulation Engine</span>
-      <span>•</span>
-      <span id="ws-status" style="color:var(--accent-green)">WebSocket: Connected</span>
-      <span>•</span>
+      <span id="ws-status" style="color:var(--good)">WebSocket: Connected</span>
       <span>ThinkRobotics SO-ARM101 (Feetech STS3215 1Mbps)</span>
     </div>
     <div>
@@ -514,6 +481,12 @@
     </div>
   </footer>
 
+  <script type="module" src="js/theme.js"></script>
   <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/cameras.js"></script>
+  <script type="module" src="js/settings.js"></script>
+  <script type="module" src="js/explain.js"></script>
+  <script type="module" src="js/fullscreen.js"></script>
+  <script type="module" src="js/blocks.js"></script>
 </body>
 </html>

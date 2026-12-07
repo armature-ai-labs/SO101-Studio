@@ -1,0 +1,98 @@
+/* Calibrator pieces on top of Studio's style.css (served from SO101-Studio/static/css); same tokens, same look. */
+
+/* calibrator.js draws the live arm on Studio's leader slot and the middle-pose ghost on its follower slot: recolour
+   them so the live arm reads as the real arm and the orange joint highlight and arrows stand out on it. */
+html[data-theme="dark"] { --scene-leader: #ede6d6; --scene-follower: #e0703a; }
+html[data-theme="light"] { --scene-leader: #252524; --scene-follower: #e0703a; }
+
+.icon { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; }
+.btn-small .icon { width: 13px; height: 13px; }
+.card-title .icon { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; color: var(--accent-ink); }
+[data-action="confirm"]:disabled .icon { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { [data-action="confirm"]:disabled .icon { animation: none; } }
+
+.muted { color: var(--muted); }
+.bad { color: var(--bad); }
+code { font-family: var(--mono); font-size: 11px; background: var(--code-bg); padding: 1px 4px; border-radius: var(--radius-sm); word-break: break-all; }
+.status-pill#mode-pill { color: var(--accent-ink); border-color: var(--accent-ink); }
+
+/* Stepper: five numbered steps; done ones carry a check, the current one the signal orange. */
+.stepper { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.stepper li { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
+.step-num {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border: 1px solid var(--rule-strong); border-radius: 50%;
+  font-size: 10px; color: var(--muted);
+}
+.stepper li.is-current { color: var(--ink-strong); }
+.stepper li.is-current .step-num { border-color: var(--accent); background: var(--accent); color: var(--primary-ink); }
+.stepper li.is-done { color: var(--good); }
+.stepper li.is-done .step-num { border-color: var(--good); color: var(--good); }
+.stepper li.is-done .icon { width: 11px; height: 11px; stroke-width: 3; }
+
+.step-body { display: flex; flex-direction: column; gap: 12px; }
+
+/* Step 1: four arm cards, left pair first. */
+.arm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.arm-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: 10px 12px; text-align: left; cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--rule); border-radius: var(--radius);
+  font-size: 11px; color: var(--text-2);
+}
+.arm-card:hover:not(:disabled) { border-color: var(--accent-ink); }
+.arm-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.arm-card:disabled { opacity: .5; cursor: default; }
+.arm-card-title { font-family: var(--display); font-size: 14px; font-weight: 700; color: var(--ink-strong); margin-bottom: 2px; }
+.arm-card-line b { font-weight: 400; color: var(--ink); }
+.arm-card-line .icon { margin-right: 4px; }
+
+/* Step 2 */
+.safety-card, .saved-card, .outcome {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; border: 1px solid var(--accent-ink); border-radius: var(--radius); background: var(--accent-soft);
+}
+.saved-card { border-color: color-mix(in srgb, var(--good) 50%, transparent); background: var(--good-soft); }
+.saved-card .card-title .icon { color: var(--good); }
+.outcome { border-color: var(--rule-strong); background: var(--panel-2); }
+.outcome.is-error { border-color: var(--bad); }
+.outcome .card-title .icon { color: var(--bad); }
+.card-text .icon { margin-right: 4px; }
+
+/* Step 3: per-joint guide, the align guide's list style. */
+.guide-list ul { list-style: none; }
+.guide-list li { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; font-size: 11.5px; line-height: 1.5; }
+.guide-list li .icon { align-self: center; stroke-width: 3; width: 12px; height: 12px; }
+.guide-list .is-ok { color: var(--good); }
+.guide-list .is-bad { color: var(--ink); }
+.guide-list .is-bad .icon { color: var(--bad); }
+
+/* Step 4: min/max bars on the full 0..4095 turn. */
+.range-list { list-style: none; display: flex; flex-direction: column; gap: 9px; }
+.range-row { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+.range-head { display: flex; align-items: center; gap: 6px; }
+.range-head .icon { stroke-width: 3; width: 12px; height: 12px; }
+.range-num { margin-left: auto; font-size: 10.5px; color: var(--muted); }
+.range-note { font-size: 10.5px; color: var(--muted); padding-left: 18px; }
+.range-row.is-ok .range-head { color: var(--good); }
+.range-row.is-bad .range-head .icon { color: var(--bad); }
+.range-row.is-next .range-head { color: var(--accent-ink); }
+.range-track { position: relative; display: block; height: 10px; background: var(--code-bg); border: 1px solid var(--rule); border-radius: var(--radius-sm); }
+.range-expected { position: absolute; top: 0; bottom: 0; background: var(--rule); }
+.range-seen { position: absolute; top: 1px; bottom: 1px; background: var(--accent); opacity: .85; }
+.range-row.is-ok .range-seen { background: var(--good); }
+.range-now { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink-strong); }
+
+/* Step 5 */
+.review-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.review-table th, .review-table td { padding: 5px 6px; border-bottom: 1px solid var(--rule); text-align: right; vertical-align: top; }
+.review-table thead th { font-size: 10px; font-weight: 400; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.review-table th[scope="row"], .review-table thead th:first-child { text-align: left; font-weight: 400; color: var(--ink); }
+.review-table .was { display: block; font-size: 10px; color: var(--muted); }
+.review-table td.is-changed .num { color: var(--accent-ink); font-weight: 700; }
+
+.servo-now { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; line-height: 1.5; color: var(--text-2); padding-top: 4px; border-top: 1px solid var(--rule); }
+.servo-now .icon { margin-top: 2px; color: var(--accent-ink); }
+.servo-now b { font-weight: 700; color: var(--ink); }
+.notice { font-size: 11.5px; color: var(--bad); border: 1px solid var(--bad); padding: 8px 10px; border-radius: var(--radius-sm); }
