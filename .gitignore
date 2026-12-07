@@ -1,0 +1,23 @@
+# Local Python & uv environments
+.venv/
+.uv_python/
+.uv_cache/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Node / frontend tooling
+node_modules/
+
+# Hardware-specific local calibration
+config/calibration.json
+
+# Generated test screenshots & logs
+tests/screenshots/
+*.log
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/

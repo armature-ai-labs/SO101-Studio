@@ -1,0 +1,25 @@
+[project]
+name = "so101-studio"
+version = "2.4.0"
+description = "Dual-Arm SO-ARM101 Robot Studio, Teleoperation, Calibration & MuJoCo RL Suite"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+authors = [
+  { name = "Ronie Joseph", email = "roniejosephv@gmail.com" },
+]
+maintainers = [
+  { name = "Ronie Joseph", email = "roniejosephv@gmail.com" },
+]
+dependencies = [
+  "aiohttp>=3.9.0",
+  "mujoco>=3.2.0",
+  "numpy>=1.26.0",
+  "pyserial>=3.5",
+  "websockets>=12.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/armature-ai-labs/SO101-Studio"
+Repository = "https://github.com/armature-ai-labs/SO101-Studio.git"
+Creator = "https://github.com/roniejosephv-star"
