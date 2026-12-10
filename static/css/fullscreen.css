@@ -1,0 +1,24 @@
+/* Full-screen button in the 3D view's top-right corner, and the full-screen states. */
+.btn-fullscreen {
+  position: absolute; top: 8px; right: 8px; z-index: 5;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0;
+}
+.btn-fullscreen svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.viewport-container:fullscreen { width: 100vw; height: 100vh; border: 0; border-radius: 0; }
+.cam-frame:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; border: 0; }
+.cam-frame:fullscreen video { width: 100%; height: 100%; object-fit: contain; }
+.cam-frame { cursor: zoom-in; }
+.cam-frame:fullscreen { cursor: zoom-out; }
+
+/* Mirror bar: only in full screen, a slim strip bottom-right of the 3D view (the view presets sit bottom-left). */
+.fs-mirror-bar { display: none; }
+.viewport-container:fullscreen .fs-mirror-bar {
+  position: absolute; right: 12px; bottom: 12px; z-index: 5;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 50vw;
+}
+.fs-pair { font-size: 11px; line-height: 1; padding: 6px 7px; border: 1px solid var(--rule); background: var(--panel); color: var(--muted); }
+.fs-pair[data-state="ready"] { color: var(--good); border-color: var(--good); }
+.fs-pair[data-state="on"] { color: var(--panel); background: var(--accent); border-color: var(--accent); }
+.fs-msg { flex-basis: 100%; text-align: right; font-size: 11px; color: var(--ink); background: var(--panel); padding: 4px 6px; }
+.fs-msg:empty { display: none; }

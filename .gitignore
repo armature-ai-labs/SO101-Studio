@@ -21,3 +21,6 @@ tests/screenshots/
 .DS_Store
 .vscode/
 .idea/
+
+# Which USB board is which arm (seeded by arm_assignment.py)
+config/arm_assignment.json

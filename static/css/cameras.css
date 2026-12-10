@@ -1,0 +1,120 @@
+.camera-panel,
+#camera-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--panel, #fff);
+  color: var(--ink, #111110);
+  border: 1px solid var(--rule, rgb(17 17 16 / 17%));
+}
+
+.cam-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cam-title {
+  margin: 0;
+  font: 400 10px/1.2 var(--mono, "Space Mono", SFMono-Regular, Consolas, monospace);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted, #6b6862);
+}
+
+.cam-status {
+  margin: 0;
+  min-height: 1.3em;
+  font: 11px/1.3 var(--mono, "Space Mono", SFMono-Regular, Consolas, monospace);
+  color: var(--muted, #6b6862);
+}
+.cam-status[data-tone="warn"] { color: var(--accent-ink, #b4501f); }
+.cam-status[data-tone="bad"] { color: var(--bad, #c44a2a); }
+
+.cam-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cam-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cam-frame {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: var(--band, #161615);
+  border: 1px solid var(--rule-strong, rgb(17 17 16 / 35%));
+  overflow: hidden;
+}
+.cam-tile.is-unplugged .cam-frame { border-color: var(--bad, #c44a2a); }
+
+.cam-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.cam-overlay {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 5px;
+  font: 10px/1.2 var(--mono, "Space Mono", SFMono-Regular, Consolas, monospace);
+  color: var(--bone, #ede6d6);
+  background: rgb(22 22 21 / 70%);
+  pointer-events: none;
+}
+.cam-overlay.is-bad { color: #fff; background: rgb(196 74 42 / 85%); }
+
+.cam-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cam-name {
+  font: 700 11px/1 var(--mono, "Space Mono", SFMono-Regular, Consolas, monospace);
+  color: var(--ink, #111110);
+}
+
+.cam-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 4px;
+  font: 11px var(--mono, "Space Mono", SFMono-Regular, Consolas, monospace);
+  color: var(--ink, #111110);
+  background: var(--panel, #fff);
+  border: 1px solid var(--rule-strong, rgb(17 17 16 / 35%));
+}
+
+.cam-btn {
+  height: 26px;
+  padding: 0 9px;
+  font: 11px var(--mono, "Space Mono", SFMono-Regular, Consolas, monospace);
+  color: var(--ink, #111110);
+  background: transparent;
+  border: 1px solid var(--rule-strong, rgb(17 17 16 / 35%));
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cam-btn:hover:not(:disabled) { border-color: var(--ink, #111110); }
+.cam-btn:disabled { opacity: .45; cursor: default; }
+.cam-btn[aria-pressed="true"] { background: var(--accent-soft, rgb(224 112 58 / 10%)); color: var(--accent-ink, #b4501f); }
+.cam-btn-primary { color: var(--link, #995600); }
+.cam-btn-primary:hover:not(:disabled) { color: var(--link-hover, #784400); border-color: var(--link, #995600); }
+.cam-btn:focus-visible,
+.cam-select:focus-visible { outline: 2px solid var(--accent, #e0703a); outline-offset: 1px; }
+
+@media (max-width: 700px) {
+  .cam-grid { grid-template-columns: 1fr; }
+}

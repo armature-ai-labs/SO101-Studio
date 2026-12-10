@@ -1,16 +1,8 @@
-import { Robot3DViewer } from './robot_3d.js';
+import { Robot3DViewer, armKey } from './robot_3d.js';
 import { BrowserWebSerial } from './web_serial.js';
-
-const JOINTS = [
-  { id: 1, name: "Shoulder Pan (Base)", minDeg: -110, maxDeg: 110, defaultDeg: 0, defaultTicks: 2048 },
-  { id: 2, name: "Shoulder Lift (Pitch)", minDeg: -110, maxDeg: 90, defaultDeg: -108, defaultTicks: 820 },
-  { id: 3, name: "Elbow Flex (Pitch)", minDeg: -20, maxDeg: 160, defaultDeg: 95, defaultTicks: 3130 },
-  { id: 4, name: "Wrist Flex (Pitch)", minDeg: -95, maxDeg: 95, defaultDeg: 70, defaultTicks: 2840 },
-  { id: 5, name: "Wrist Roll", minDeg: -160, maxDeg: 160, defaultDeg: 0, defaultTicks: 2048 },
-  { id: 6, name: "Gripper Pinch", minDeg: 0, maxDeg: 100, defaultDeg: 0, defaultTicks: 1650 },
-];
-
-const DEG_PER_TICK = 360.0 / 4096.0;
+import { PAIR_LABELS, PAIRS_LEFT_TO_RIGHT, pairName } from './pairs.js';
+import { JOINTS, DEG_PER_TICK } from './joints.js';
+import { ASSIGNMENT_CHANGED_EVENT, fetchAssignment, roleFor, roleHolding, sameBoard, shortBoard } from './assignment.js';
 
 function degToTicks(deg) {
   return Math.max(0, Math.min(4095, Math.round(deg / DEG_PER_TICK + 2048)));
@@ -18,6 +10,36 @@ function degToTicks(deg) {
 
 function ticksToDeg(ticks) {
   return ((ticks - 2048) * DEG_PER_TICK).toFixed(1);
+}
+
+// Two leader->follower pairs. Pair A owns the page's original ids; pair B's row is a runtime clone with '-b' ids.
+const PAIRS = ['A', 'B'];
+const PAIR_ID_SUFFIX = { A: '', B: '-b' };
+const PAIR_B_EXPANDED_KEY = 'so101.pairB.expanded';
+const ESTOP_FAULT = 'E-stop pressed';
+const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+const CROSS_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+const ALERT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+// Align guide wording per joint motion; `word` comes from Robot3DViewer.leaderTurnWord.
+const TURN_PHRASES = {
+  pan: (joint, word) => `turn the leader's base to its ${word}`,
+  pitch: (joint, word) => `move the leader's ${joint.link} ${word}`,
+  roll: (joint, word) => `twist the leader's gripper ${word} (seen from the wrist)`,
+  grip: (joint, word) => `${word} the leader's gripper`,
+};
+
+function pairEl(id, pair) {
+  return document.getElementById(id + PAIR_ID_SUFFIX[pair]);
+}
+
+function setShown(el, shown) {
+  if (el) el.style.display = shown ? '' : 'none';
+}
+
+function defaultTuning() {
+  const t = {};
+  JOINTS.forEach(j => { t[j.id] = { p: 32, i: 0, d: 0, overload_limit: 30, max_torque: 1000, offset: 0 }; });
+  return t;
 }
 
 class AppState {
@@ -28,26 +50,20 @@ class AppState {
     this.leaderSerial = new BrowserWebSerial('leader');
     this.followerSerial = new BrowserWebSerial('follower');
     
-    this.isMirroring = false;
-    this.isRecording = false;
+    this.pair = 'A';   // the pair every tab acts on, except MuJoCo, which is always pair A
+    this.mirroring = { A: false, B: false };
+    this.recording = { A: false, B: false };
+    this.pairBExpanded = localStorage.getItem(PAIR_B_EXPANDED_KEY) === 'yes';
     this.actionSteps = [];
     this.selectedActionStep = -1;
     this.isPlayingAction = false;
     this.ikStepSize = 0.005;
 
     this.followerAngles = [0, -20, 45, 15, 0, 0];
-    this.leaderAngles = [0, -20, 45, 15, 0, 0];
     this.calibTargetArm = 'follower';
 
-    // Tuning cache
-    this.tuningState = {
-      1: { p: 32, i: 0, d: 0, overload_limit: 30, max_torque: 1000, offset: 0 },
-      2: { p: 32, i: 0, d: 0, overload_limit: 30, max_torque: 1000, offset: 0 },
-      3: { p: 32, i: 0, d: 0, overload_limit: 30, max_torque: 1000, offset: 0 },
-      4: { p: 32, i: 0, d: 0, overload_limit: 30, max_torque: 1000, offset: 0 },
-      5: { p: 32, i: 0, d: 0, overload_limit: 30, max_torque: 1000, offset: 0 },
-      6: { p: 32, i: 0, d: 0, overload_limit: 30, max_torque: 1000, offset: 0 },
-    };
+    // Tuning cache per pair
+    this.tuningState = { A: defaultTuning(), B: defaultTuning() };
   }
 
   init() {
@@ -56,6 +72,8 @@ class AppState {
     window.robotViewer = this.viewer;
 
     this.setupTabs();
+    this.setupPairRows();
+    this.setupPairSelector();
     this.setupCalibrationControls();
     this.setupServoCards();
     this.setupWebsocket();
@@ -66,6 +84,8 @@ class AppState {
     this.setupMujocoControls();
     this.setupTuningControls();
     this.setupGlobalControls();
+    this.setupJointHints();
+    this.setupAlignGuides();
   }
 
   setupTabs() {
@@ -82,6 +102,78 @@ class AppState {
         this.activeTab = targetTab;
       });
     });
+  }
+
+  // Pair B's connection row: pair A's row cloned with every id suffixed '-b'. It starts collapsed behind
+  // "Add arm pair" and stays expanded while either of its arms is connected.
+  setupPairRows() {
+    const rowA = document.querySelector('.connection-bar');
+    if (!rowA) return;
+    const rowB = rowA.cloneNode(true);
+    rowB.querySelectorAll('#btn-refresh-ports, #btn-auto-detect').forEach(el => el.remove());   // one Rescan fills every row
+    rowB.querySelectorAll('[id]').forEach(el => { el.id += PAIR_ID_SUFFIX.B; });
+    rowB.setAttribute('aria-label', `${PAIR_LABELS.B.long} pair`);
+    for (const [pair, row] of [['A', rowA], ['B', rowB]]) {
+      row.querySelector('.label-leader').textContent = `${PAIR_LABELS[pair].long} leader`;
+      row.querySelector('.label-follower').textContent = `${PAIR_LABELS[pair].long} follower`;
+    }
+
+    this.addPairBtn = document.createElement('button');
+    this.addPairBtn.id = 'btn-add-pair-b';
+    this.addPairBtn.className = 'btn-small btn-outline';
+    this.addPairBtn.textContent = 'Add arm pair';
+    this.addPairBtn.title = `Show the ${pairName('B')}`;
+    this.addPairBtn.addEventListener('click', () => this.setPairBExpanded(true));
+    rowA.append(this.addPairBtn);
+
+    this.hidePairBtn = document.createElement('button');
+    this.hidePairBtn.id = 'btn-hide-pair-b';
+    this.hidePairBtn.className = 'btn-small btn-outline';
+    this.hidePairBtn.textContent = 'Hide';
+    this.hidePairBtn.addEventListener('click', () => this.setPairBExpanded(false));
+    rowB.append(this.hidePairBtn);
+
+    rowA.after(rowB);
+    this.pairRowB = rowB;
+    this.setPairBExpanded(this.pairBExpanded);
+  }
+
+  setPairBExpanded(expanded) {
+    this.pairBExpanded = expanded;
+    localStorage.setItem(PAIR_B_EXPANDED_KEY, expanded ? 'yes' : 'no');
+    setShown(this.pairRowB, expanded);
+    setShown(this.addPairBtn, !expanded);
+  }
+
+  setupPairSelector() {
+    const sidebar = document.querySelector('.sidebar-panel');
+    if (!sidebar) return;
+    const bar = document.createElement('div');
+    bar.className = 'row row-between';
+    bar.innerHTML = '<span class="field-label">Tabs control</span><div class="row row-tight" role="group" aria-label="Arm pair the tabs control"></div>';
+    const group = bar.querySelector('[role="group"]');
+    this.pairButtons = {};
+    for (const pair of PAIRS_LEFT_TO_RIGHT) {
+      const btn = document.createElement('button');
+      btn.id = `btn-select-pair-${pair.toLowerCase()}`;
+      btn.textContent = PAIR_LABELS[pair].long;
+      btn.addEventListener('click', () => this.selectPair(pair));
+      group.append(btn);
+      this.pairButtons[pair] = btn;
+    }
+    sidebar.prepend(bar);
+    this.selectPair(this.pair);
+  }
+
+  selectPair(pair) {
+    this.pair = pair;
+    for (const [p, btn] of Object.entries(this.pairButtons || {})) {
+      btn.className = p === pair ? 'btn-small btn-outline active' : 'btn-small btn-outline';
+      btn.setAttribute('aria-pressed', String(p === pair));
+    }
+    this.refreshTuningInputs?.();
+    this.updateMirrorButtons();
+    this.updateRecordButton();
   }
 
   setupCalibrationControls() {
@@ -123,7 +215,11 @@ class AppState {
         btnZero.disabled = true;
         btnZero.innerText = '🎯 Homing Zero Pose (2048)...';
         try {
-          const res = await fetch('/api/calibration/zero', { method: 'POST' });
+          const res = await fetch('/api/calibration/zero', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pair: this.pair }),
+          });
           const d = await res.json();
           alert(d.message || 'Zero calibration offsets burned to EEPROM successfully!');
         } catch (e) {
@@ -140,6 +236,7 @@ class AppState {
     const btnStop = document.getElementById('btn-stop-range-sweep');
     if (btnStart && btnStop) {
       btnStart.addEventListener('click', async () => {
+        if (!confirm(`Both arms of the ${pairName(this.pair)} will go limp and drop under gravity. Hold them, then press OK.`)) return;
         btnStart.disabled = true;
         btnStart.innerText = '🔄 Sweeping (Rotate Joints)...';
         btnStop.disabled = false;
@@ -147,7 +244,7 @@ class AppState {
           await fetch('/api/calibration/range_sweep', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'start' }),
+            body: JSON.stringify({ action: 'start', pair: this.pair }),
           });
         } catch (e) {
           console.error(e);
@@ -162,7 +259,7 @@ class AppState {
           const res = await fetch('/api/calibration/range_sweep', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'stop' }),
+            body: JSON.stringify({ action: 'stop', pair: this.pair }),
           });
           const d = await res.json();
           alert('Joint limits committed: ' + JSON.stringify(d.ranges));
@@ -198,7 +295,7 @@ class AppState {
           const res = await fetch('/api/calibration/save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({}),
+            body: JSON.stringify({ pair: this.pair }),
           });
           const d = await res.json();
           alert(d.message || 'All joint calibrations saved successfully!');
@@ -284,12 +381,12 @@ class AppState {
     if (angLabel) angLabel.innerText = `${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
 
     this.followerAngles[jointId - 1] = deg;
-    this.viewer.updateArmAngles('follower', this.followerAngles);
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({
         action: 'set_joint',
         target: 'follower',
+        pair: this.pair,
         id: jointId,
         ticks: ticks,
       }));
@@ -301,6 +398,7 @@ class AppState {
       this.ws.send(JSON.stringify({
         action: 'set_torque',
         arm: 'follower',
+        pair: this.pair,
         id: jointId,
         enable: enable,
       }));
@@ -343,73 +441,51 @@ class AppState {
   }
 
   handleTelemetry(data) {
-    this.isMirroring = data.mirroring;
-    const latBadge = document.getElementById('latency-badge');
-    if (latBadge) latBadge.innerText = `Latency: ${data.latency_ms} ms`;
+    const pairsData = data.pairs || { A: data };
+    const selected = pairsData[this.pair] || pairsData.A;
+    for (const [pair, pd] of Object.entries(pairsData)) {
+      this.mirroring[pair] = pd.mirroring;
+      this.recording[pair] = pd.recording;
+      this.showPairConnection(pair, pd);
+      this.showMirrorReadiness(pd.readiness, pair);
+      this.showAlignGuide(pair, pd);
+      const latBadge = pairEl('latency-badge', pair);
+      if (latBadge) latBadge.innerText = `Latency: ${pd.latency_ms} ms`;
+    }
+    this.updateMirrorButtons();
+    this.updateRecordButton();
+    this.showSafetyState(data.estopped, Object.entries(pairsData).map(([pair, pd]) => [pair, pd.fault]));
+
+    const pairB = pairsData.B;
+    if (pairB) {
+      const pairBInUse = pairB.leader.connected || pairB.follower.connected;
+      if (pairBInUse && !this.pairBExpanded) this.setPairBExpanded(true);
+      if (this.hidePairBtn) {
+        this.hidePairBtn.disabled = pairBInUse;
+        this.hidePairBtn.title = pairBInUse ? `Disconnect both ${pairName('B')} arms to hide this row` : `Hide the ${pairName('B')}`;
+      }
+      // Pair B's arms are drawn only while connected: a disconnected arm's transforms are null.
+      this.viewer.updatePairTransforms?.('B',
+        pairB.leader.connected ? pairB.leader.body_transforms : null,
+        pairB.follower.connected ? pairB.follower.body_transforms : null,
+        { leaderConnected: pairB.leader.connected, followerConnected: pairB.follower.connected });
+    }
+
     const teleopLatVal = document.getElementById('teleop-latency-val');
-    if (teleopLatVal) teleopLatVal.innerText = `${data.latency_ms} ms`;
-
-    // Update Connection Status Pills and Toggle Buttons from Telemetry
-    const lStatus = document.getElementById('leader-status');
-    const lBtn = document.getElementById('btn-connect-leader');
-    if (data.leader) {
-      if (data.leader.connected) {
-        if (lStatus) {
-          lStatus.className = 'status-pill status-connected';
-          lStatus.innerHTML = `<span class="status-dot"></span><span class="status-text">Leader: Connected</span>`;
-        }
-        if (lBtn && lBtn.innerText !== 'Connecting...') {
-          lBtn.innerText = 'Disconnect';
-          lBtn.className = 'btn-small btn-red';
-        }
-      } else {
-        if (lStatus) {
-          lStatus.className = 'status-pill status-disconnected';
-          lStatus.innerHTML = `<span class="status-dot"></span><span class="status-text">Leader: Disconnected</span>`;
-        }
-        if (lBtn && lBtn.innerText !== 'Disconnecting...') {
-          lBtn.innerText = 'Connect';
-          lBtn.className = 'btn-small btn-amber';
-        }
-      }
-    }
-
-    const fStatus = document.getElementById('follower-status');
-    const fBtn = document.getElementById('btn-connect-follower');
-    if (data.follower) {
-      if (data.follower.connected) {
-        if (fStatus) {
-          fStatus.className = 'status-pill status-connected';
-          fStatus.innerHTML = `<span class="status-dot"></span><span class="status-text">Follower: Connected</span>`;
-        }
-        if (fBtn && fBtn.innerText !== 'Connecting...') {
-          fBtn.innerText = 'Disconnect';
-          fBtn.className = 'btn-small btn-red';
-        }
-      } else {
-        if (fStatus) {
-          fStatus.className = 'status-pill status-disconnected';
-          fStatus.innerHTML = `<span class="status-dot"></span><span class="status-text">Follower: Disconnected</span>`;
-        }
-        if (fBtn && fBtn.innerText !== 'Disconnecting...') {
-          fBtn.innerText = 'Connect';
-          fBtn.className = 'btn-small btn-blue';
-        }
-      }
-    }
+    if (teleopLatVal) teleopLatVal.innerText = `${selected.latency_ms} ms`;
 
     // Calibration Live Updates
-    if (data.calibration) {
-      const cal = data.calibration;
+    if (selected.calibration) {
+      const cal = selected.calibration;
       const activeArmPos = (this.calibTargetArm === 'leader')
-        ? ((data.leader && data.leader.positions) || {})
-        : ((data.follower && data.follower.positions) || {});
+        ? ((selected.leader && selected.leader.positions) || {})
+        : ((selected.follower && selected.follower.positions) || {});
 
       for (let sid = 1; sid <= 6; sid++) {
         let curTicks = activeArmPos[sid];
         if (curTicks === undefined) {
-          curTicks = (data.follower && data.follower.positions && data.follower.positions[sid]) ||
-                     (data.leader && data.leader.positions && data.leader.positions[sid]) || 2048;
+          curTicks = (selected.follower && selected.follower.positions && selected.follower.positions[sid]) ||
+                     (selected.leader && selected.leader.positions && selected.leader.positions[sid]) || 2048;
         }
 
         const curEl = document.getElementById(`calib-pos-${sid}`);
@@ -442,24 +518,16 @@ class AppState {
       }
     }
 
-    // Leader Arm (Amber/Gold Twin)
-    if (data.leader && data.leader.positions) {
-      const leaderDeg = [];
-      for (let sid = 1; sid <= 6; sid++) {
-        const ticks = data.leader.positions[sid] || 2048;
-        leaderDeg.push(parseFloat(ticksToDeg(ticks)));
-      }
-      this.leaderAngles = leaderDeg;
-      if (data.leader.body_transforms) {
-        this.viewer.updateLeaderTransforms(data.leader.body_transforms);
-      }
+    // Pair A's leader ghost (Amber/Gold Twin); top-level telemetry is pair A
+    if (data.leader && data.leader.body_transforms) {
+      this.viewer.updateLeaderTransforms(data.leader.body_transforms);
     }
 
-    // Follower Arm (Blue/Cyan Twin)
-    if (data.follower && data.follower.positions) {
+    // Selected pair's follower drives the joint sliders, IK jogging and action-group poses
+    if (selected.follower && selected.follower.positions) {
       const followerDeg = [];
       for (let sid = 1; sid <= 6; sid++) {
-        const ticks = data.follower.positions[sid] || 2048;
+        const ticks = selected.follower.positions[sid] || 2048;
         const deg = parseFloat(ticksToDeg(ticks));
         followerDeg.push(deg);
 
@@ -476,21 +544,14 @@ class AppState {
       this.followerAngles = followerDeg;
     }
 
-    // MuJoCo Ground-Truth Physics & Assembly Station
+    // MuJoCo Ground-Truth Physics
     if (data.mujoco) {
       if (data.mujoco.body_transforms) {
         this.viewer.updateFollowerTransforms(data.mujoco.body_transforms);
       }
 
-      this.viewer.updateAssemblyObjects(
-        data.mujoco.cube_pos,
-        data.mujoco.target_pos_3d,
-        data.mujoco.bin_positions_3d
-      );
-
       const ee = data.mujoco.ee_pos || [0, 0, 0];
-      const target = data.mujoco.target_pos || [0, 0, 0];
-      
+
       const eeX = document.getElementById('ee-x');
       const eeY = document.getElementById('ee-y');
       const eeZ = document.getElementById('ee-z');
@@ -500,8 +561,6 @@ class AppState {
 
       const hudDist = document.getElementById('hud-dist');
       if (hudDist) hudDist.innerText = data.mujoco.target_distance.toFixed(3);
-
-      this.viewer.setTargetPosition(target[0], target[1], target[2]);
 
       // RL Multi-task telemetry
       if (data.mujoco.metrics) {
@@ -533,7 +592,36 @@ class AppState {
     }
 
     const recCount = document.getElementById('teleop-recorded-count');
-    if (recCount) recCount.innerText = data.recorded_count || 0;
+    if (recCount) recCount.innerText = selected.recorded_count || 0;
+  }
+
+  showPairConnection(pair, pd) {
+    for (const role of ['leader', 'follower']) {
+      const arm = pd[role];
+      if (!arm) continue;
+      const name = role === 'leader' ? 'Leader' : 'Follower';
+      const status = pairEl(`${role}-status`, pair);
+      const btn = pairEl(`btn-connect-${role}`, pair);
+      if (arm.connected) {
+        if (status) {
+          status.className = 'status-pill status-connected';
+          status.innerHTML = `<span class="status-dot"></span><span class="status-text">${name}: Connected</span>`;
+        }
+        if (btn && btn.innerText !== 'Connecting...') {
+          btn.innerText = 'Disconnect';
+          btn.className = 'btn-small btn-red';
+        }
+      } else {
+        if (status) {
+          status.className = 'status-pill status-disconnected';
+          status.innerHTML = `<span class="status-dot"></span><span class="status-text">${name}: Disconnected</span>`;
+        }
+        if (btn && btn.innerText !== 'Disconnecting...') {
+          btn.innerText = 'Connect';
+          btn.className = role === 'leader' ? 'btn-small btn-amber' : 'btn-small btn-blue';
+        }
+      }
+    }
   }
 
   renderRewardChart(history) {
@@ -573,44 +661,89 @@ class AppState {
 
   setupPortScanning() {
     const refreshBtn = document.getElementById('btn-refresh-ports');
-    const leaderSelect = document.getElementById('leader-port-select');
-    const followerSelect = document.getElementById('follower-port-select');
+    // Each row's select starts on the board saved for its role (Settings > Arm assignment); a chip flags a mismatch.
+    const portRows = PAIRS.flatMap(pair => ['leader', 'follower'].map(arm => ({
+      role: roleFor(pair, arm),
+      select: pairEl(`${arm}-port-select`, pair),
+      button: pairEl(`btn-connect-${arm}`, pair),
+    }))).filter(row => row.select);
+    let detected = [];     // [{device, description}] from /api/ports
+    let assignment = {};   // {role key: port or null}
+
+    const showAssignmentChip = ({ role, select, chip }) => {
+      const board = assignment[role.key];
+      const selected = select.value;
+      const owner = selected ? roleHolding(assignment, selected) : null;
+      let label = '';
+      let why = '';
+      if (board && !detected.some(p => sameBoard(p.device, board))) {
+        label = `${shortBoard(board)} missing`;
+        why = `The ${role.label} board ${shortBoard(board)} is not plugged in. Plug it in and press Rescan, or change the assignment in Settings.`;
+      } else if (selected && board && !sameBoard(selected, board)) {
+        label = `Not ${shortBoard(board)}`;
+        why = `${shortBoard(selected)} is ${owner ? `the ${owner.label}` : 'not assigned'}; the ${role.label} is ${shortBoard(board)}.`;
+      } else if (owner && owner.key !== role.key) {
+        label = `${owner.label} board`;
+        why = `${shortBoard(selected)} is the ${owner.label}; no board is saved for the ${role.label}.`;
+      }
+      chip.hidden = !label;
+      chip.innerHTML = label ? `${ALERT_ICON}<span>${label}</span>` : '';
+      chip.title = why;
+    };
+
+    const fillSelect = (row, preferAssigned) => {
+      const { role, select, button } = row;
+      const current = select.value;
+      select.innerHTML = '';
+      if (detected.length === 0) {
+        select.innerHTML = '<option value="">No physical USB ports detected</option>';
+      } else {
+        select.append(new Option('Pick a board', ''));
+        detected.forEach(p => {
+          const holder = roleHolding(assignment, p.device);
+          const opt = new Option(holder ? `${shortBoard(p.device)} · ${holder.label}` : `${shortBoard(p.device)} (${p.description || 'USB Serial'})`, p.device);
+          opt.title = p.device;
+          select.append(opt);
+        });
+        const assigned = detected.find(p => sameBoard(p.device, assignment[role.key]))?.device;
+        const connected = button?.innerText.trim() === 'Disconnect';
+        const keepCurrent = current && (connected || !preferAssigned);
+        select.value = keepCurrent ? current : (assigned ?? '');
+      }
+      showAssignmentChip(row);
+    };
+
+    for (const row of portRows) {
+      row.chip = document.createElement('span');
+      row.chip.id = row.select.id.replace('port-select', 'assign-chip');
+      row.chip.className = 'assign-chip';
+      row.chip.hidden = true;
+      row.select.after(row.chip);
+      row.select.addEventListener('change', () => showAssignmentChip(row));
+    }
 
     const scan = async () => {
       try {
-        const res = await fetch('/api/ports');
-        const data = await res.json();
-        if (data.ports) {
-          [leaderSelect, followerSelect].forEach((sel, idx) => {
-            const current = sel.value;
-            sel.innerHTML = '';
-            if (data.ports.length === 0) {
-              sel.innerHTML = '<option value="">No physical USB ports detected</option>';
-            } else {
-              data.ports.forEach(p => {
-                const opt = document.createElement('option');
-                opt.value = p.device;
-                opt.innerText = `${p.device} (${p.description || 'USB Serial'})`;
-                sel.appendChild(opt);
-              });
-              if (!current && data.ports[idx]) {
-                sel.value = data.ports[idx].device;
-              } else if (current) {
-                sel.value = current;
-              }
-            }
-          });
-        }
-      } catch (e) {}
+        const [portData, saved] = await Promise.all([fetch('/api/ports').then(res => res.json()), fetchAssignment()]);
+        detected = portData.ports ?? [];
+        assignment = saved;
+        portRows.forEach(row => fillSelect(row, false));
+      } catch (e) {
+        console.warn('Port scan failed', e);
+      }
     };
+
+    window.addEventListener(ASSIGNMENT_CHANGED_EVENT, (event) => {
+      assignment = event.detail.assignment;
+      portRows.forEach(row => fillSelect(row, true));
+    });
 
     if (refreshBtn) refreshBtn.addEventListener('click', scan);
     scan();
 
-    const toggleArmConnection = async (armType, selectEl, statusElId, buttonEl) => {
+    const toggleArmConnection = async (pair, armType, selectEl, status, buttonEl) => {
       const armKey = armType.toLowerCase();
       const isCurrentlyConnected = buttonEl.innerText.trim() === 'Disconnect';
-      const status = document.getElementById(statusElId);
 
       if (isCurrentlyConnected) {
         // Disconnect
@@ -620,7 +753,7 @@ class AppState {
           const res = await fetch('/api/disconnect', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ arm: armKey }),
+            body: JSON.stringify({ arm: armKey, pair }),
           });
           const d = await res.json();
           if (status) {
@@ -638,7 +771,7 @@ class AppState {
         // Connect
         const port = selectEl.value;
         if (!port) {
-          alert(`Please select a physical USB port for ${armType}!`);
+          alert(`Please select a physical USB port for the ${PAIR_LABELS[pair].long.toLowerCase()} ${armKey}!`);
           return;
         }
         buttonEl.disabled = true;
@@ -647,12 +780,17 @@ class AppState {
           status.innerHTML = `<span class="status-dot"></span><span class="status-text">${armType}: Connecting...</span>`;
         }
         try {
-          const res = await fetch('/api/connect', {
+          const postConnect = (body) => fetch('/api/connect', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ arm: armKey, port: port, baudrate: 1000000 }),
-          });
-          const d = await res.json();
+            body: JSON.stringify(body),
+          }).then(res => res.json());
+          const request = { arm: armKey, pair, port: port, baudrate: 1000000 };
+          let d = await postConnect(request);
+          // The board is saved as another role: connect it only after the operator says so.
+          if (d.assignment_conflict && confirm(`${d.message}\n\nConnect it as the ${roleFor(pair, armKey).label} anyway?`)) {
+            d = await postConnect({ ...request, override: true });
+          }
           if (status) {
             if (d.success) {
               status.innerHTML = `<span class="status-dot"></span><span class="status-text">${armType}: Connected</span>`;
@@ -664,7 +802,7 @@ class AppState {
               status.className = 'status-pill status-disconnected';
               buttonEl.innerText = 'Connect';
               buttonEl.className = armKey === 'leader' ? 'btn-small btn-amber' : 'btn-small btn-blue';
-              alert(d.message || `Failed to connect ${armType}`);
+              if (!d.assignment_conflict) alert(d.message || `Failed to connect ${armType}`);
             }
           }
         } catch (e) {
@@ -680,16 +818,14 @@ class AppState {
       }
     };
 
-    const leaderBtn = document.getElementById('btn-connect-leader');
-    const followerBtn = document.getElementById('btn-connect-follower');
-
-    leaderBtn.addEventListener('click', () => {
-      toggleArmConnection('Leader', leaderSelect, 'leader-status', leaderBtn);
-    });
-
-    followerBtn.addEventListener('click', () => {
-      toggleArmConnection('Follower', followerSelect, 'follower-status', followerBtn);
-    });
+    for (const pair of PAIRS) {
+      for (const [role, armType] of [['leader', 'Leader'], ['follower', 'Follower']]) {
+        const btn = pairEl(`btn-connect-${role}`, pair);
+        btn?.addEventListener('click', () => {
+          toggleArmConnection(pair, armType, pairEl(`${role}-port-select`, pair), pairEl(`${role}-status`, pair), btn);
+        });
+      }
+    }
 
     // Auto-Detect Wizard
     const autoDetectBtn = document.getElementById('btn-auto-detect');
@@ -698,7 +834,11 @@ class AppState {
         autoDetectBtn.innerText = 'Wiggle Leader Arm (3s)...';
         autoDetectBtn.style.background = 'var(--accent-red)';
         try {
-          const res = await fetch('/api/hardware/auto_identify', { method: 'POST' });
+          const res = await fetch('/api/hardware/auto_identify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pair: 'A' }),   // the wizard lives in pair A's row
+          });
           const d = await res.json();
           alert(d.message || 'Auto-detection complete!');
           scan();
@@ -712,74 +852,242 @@ class AppState {
     }
   }
 
+  // Live pre-flight for mirroring: the same checks the server enforces when Enable Mirror is pressed.
+  showMirrorReadiness(r, pair) {
+    const box = pairEl('mirror-readiness', pair);
+    if (!box || !r) return;
+    const DEG_PER_TICK = 360 / 4096;
+    const icon = ok => ok ? CHECK_ICON : CROSS_ICON;
+    const chip = (label, ok, title) =>
+      `<span class="ready-chip ${ok ? 'is-ok' : 'is-bad'}" title="${title}">${icon(ok)}${label}</span>`;
+    const parts = [
+      chip('Ldr', r.checks.leader, r.checks.leader ? 'Leader answering on all joints' : 'Leader not answering on every joint'),
+      chip('Flw', r.checks.follower, r.checks.follower ? 'Follower answering on all joints' : (Object.keys(r.follower_errors || {}).length ? `Follower servo error on joints ${Object.keys(r.follower_errors).join(', ')} (32 = overload)` : 'Follower not answering on every joint')),
+    ];
+    if (!r.checks.estop_clear) parts.push(chip('Stop', false, 'E-stop latched or range sweep running'));
+    for (const [sid, ok] of Object.entries(r.aligned)) {
+      const deg = Math.round(r.joint_offsets[sid] * DEG_PER_TICK);
+      parts.push(chip(`J${sid}`, ok, ok ? `Joint ${sid} aligned (${deg}° apart)` : `Joint ${sid}: move the leader ${deg}° to match the follower`));
+    }
+    box.innerHTML = parts.join('');
+    box.dataset.ready = r.ready ? 'yes' : 'no';
+    const btn = pairEl('btn-toggle-mirror', pair);
+    const mirroring = this.mirroring[pair];
+    if (btn) {
+      btn.disabled = !mirroring && !r.ready;
+      btn.title = r.ready || mirroring ? '' : 'Not ready: every check must be green';
+    }
+  }
+
+  // Hovering a joint reference (readiness chips J1-J6, Joint Control cards) lights that joint up in the 3D view,
+  // whether or not hover tips are on. A chip names both arms of its pair; a card, the selected pair's follower.
+  setupJointHints() {
+    let shownKey = '';
+    const hintFor = (target) => {
+      const node = target instanceof Element ? target.closest('.ready-chip, [id^="servo-card-"]') : null;
+      if (!node) return null;
+      if (!node.classList.contains('ready-chip')) {
+        return { jointId: Number(node.id.match(/(\d+)$/)[1]), armKeys: [armKey(this.pair, 'follower')] };
+      }
+      const jointId = Number(node.textContent.trim().match(/^J(\d)$/)?.[1]);
+      if (!jointId) return null;
+      const pair = node.closest('#mirror-readiness-b') ? 'B' : 'A';
+      return { jointId, armKeys: [armKey(pair, 'leader'), armKey(pair, 'follower')] };
+    };
+    const show = (hint) => {
+      const key = hint ? `${hint.jointId}:${hint.armKeys}` : '';
+      if (key === shownKey) return;
+      shownKey = key;
+      this.viewer.setJointHover(hint);
+    };
+    document.addEventListener('pointerover', e => show(hintFor(e.target)));
+    document.addEventListener('focusin', e => show(hintFor(e.target)));
+    document.documentElement.addEventListener('pointerleave', () => show(null));
+  }
+
+  // "Align" in each pair's row opens a live list of how to move the leader onto the follower's pose, worst joint
+  // first, with arrows on the leader in the 3D view. It only instructs a person; nothing here moves a motor.
+  setupAlignGuides() {
+    this.alignPanels = {};
+    for (const pair of PAIRS) {
+      pairEl('btn-align-guide', pair)?.addEventListener('click', () => this.toggleAlignGuide(pair));
+    }
+  }
+
+  toggleAlignGuide(pair) {
+    const btn = pairEl('btn-align-guide', pair);
+    const open = !this.alignPanels[pair];
+    btn.setAttribute('aria-expanded', String(open));
+    btn.classList.toggle('active', open);
+    if (!open) {
+      this.alignPanels[pair].remove();
+      delete this.alignPanels[pair];
+      this.viewer.setAlignHints(pair, []);
+      return;
+    }
+    const row = btn.closest('.connection-bar');
+    const panel = document.createElement('div');
+    panel.className = 'align-panel';
+    panel.id = `align-panel${PAIR_ID_SUFFIX[pair]}`;
+    panel.setAttribute('role', 'status');
+    row.append(panel);
+    this.alignPanels[pair] = panel;
+    this.placeAlignPanel(pair);
+  }
+
+  // Under its button, kept inside the row.
+  placeAlignPanel(pair) {
+    const panel = this.alignPanels[pair];
+    const btn = pairEl('btn-align-guide', pair);
+    const row = btn.closest('.connection-bar');
+    const btnBox = btn.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    panel.style.top = `${btnBox.bottom - rowBox.top + 4}px`;
+    panel.style.left = `${Math.max(0, Math.min(btnBox.left - rowBox.left, row.clientWidth - panel.offsetWidth))}px`;
+  }
+
+  showAlignGuide(pair, pd) {
+    const panel = this.alignPanels?.[pair];
+    if (!panel) return;
+    const r = pd.readiness;
+    const title = `<div class="align-title">${PAIR_LABELS[pair].long} pair: match the leader to the follower</div>`;
+    if (!r || !pd.leader?.connected || !pd.follower?.connected) {
+      this.viewer.setAlignHints(pair, []);
+      this.setPanelHtml(panel, `${title}Connect both arms of the ${pairName(pair)} first.`);
+      return;
+    }
+    const joints = JOINTS
+      .map(joint => {
+        const offsetTicks = pd.leader.positions[joint.id] - pd.follower.positions[joint.id];
+        return { joint, offsetTicks, aligned: Math.abs(offsetTicks) <= r.tolerance };
+      })
+      .sort((a, b) => Math.abs(b.offsetTicks) - Math.abs(a.offsetTicks));
+    const misaligned = joints.filter(j => !j.aligned);
+    // The leader must move against its offset: sign +1 means its ticks must rise.
+    this.viewer.setAlignHints(pair, misaligned.map(({ joint, offsetTicks }) => ({ jointId: joint.id, sign: -Math.sign(offsetTicks) })));
+    let summary = `Move the leader by hand; the follower stays put. ${misaligned.length} of ${JOINTS.length} joints off.`;
+    if (!misaligned.length) summary = r.ready ? 'Aligned: Enable Mirror is ready' : 'All joints aligned; another readiness check is still red.';
+    const lines = joints.map(j => `<li class="${j.aligned ? 'is-ok' : 'is-bad'}">${j.aligned ? CHECK_ICON : CROSS_ICON}<span>${this.alignLine(pair, j)}</span></li>`);
+    this.setPanelHtml(panel, `${title}<div class="${misaligned.length ? '' : 'align-done'}">${summary}</div><ul>${lines.join('')}</ul>`);
+  }
+
+  // e.g. "J4 wrist flex: move the leader's wrist down about 23°"; signed degrees when no direction word is reliable.
+  alignLine(pair, { joint, offsetTicks, aligned }) {
+    const name = `J${joint.id} ${joint.short}`;
+    if (aligned) return `${name}: aligned`;
+    const word = this.viewer.leaderTurnWord(pair, joint.id, -Math.sign(offsetTicks));
+    const offsetDeg = Math.round(offsetTicks * DEG_PER_TICK);
+    if (!word) return `${name}: move J${joint.id} until it reads 0° off (now ${offsetDeg > 0 ? '+' : ''}${offsetDeg}°)`;
+    return `${name}: ${TURN_PHRASES[joint.motion](joint, word)} about ${Math.abs(offsetDeg)}°`;
+  }
+
+  // Rebuilt only on change: telemetry arrives 30 times a second.
+  setPanelHtml(panel, html) {
+    if (panel.dataset.html === html) return;
+    panel.dataset.html = html;
+    panel.innerHTML = html;
+  }
+
+  // pairFaults: [[pair, fault]]. The latch's own "E-stop pressed" fault is implied by the E-STOP prefix.
+  showSafetyState(estopped, pairFaults) {
+    const faults = pairFaults
+      .filter(([, fault]) => fault && !(estopped && fault === ESTOP_FAULT))
+      .map(([pair, fault]) => `${PAIR_LABELS[pair].long}: ${fault}`);
+    let banner = document.getElementById('safety-banner');
+    if (!estopped && !faults.length) {
+      if (banner) banner.remove();
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'safety-banner';
+      banner.setAttribute('role', 'alert');
+      document.body.prepend(banner);
+    }
+    // Rebuild only on change: recreating the Reset button every 33 ms frame swallowed clicks on it.
+    const message = (estopped ? 'E-STOP latched (all pairs). ' : '') + faults.join(' · ');
+    if (banner.dataset.message === message) return;
+    banner.dataset.message = message;
+    banner.replaceChildren(document.createTextNode(message));
+    if (estopped) {
+      const reset = document.createElement('button');
+      reset.textContent = 'Reset E-stop';
+      reset.addEventListener('click', () => fetch('/api/estop/reset', { method: 'POST' }));
+      banner.append(' ', reset);
+    }
+  }
+
   setupTeleopControls() {
-    const toggleMirror = async () => {
+    const toggleMirror = async (pair) => {
       const res = await fetch('/api/teleoperation/toggle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ pair }),
       });
       const data = await res.json();
-      this.isMirroring = data.mirroring;
+      this.mirroring[pair] = data.mirroring;
       this.updateMirrorButtons();
+      if (!data.success) alert(data.message);
     };
 
-    const mirrorBtn1 = document.getElementById('btn-toggle-mirror');
-    const mirrorBtn2 = document.getElementById('btn-big-mirror');
-    if (mirrorBtn1) mirrorBtn1.addEventListener('click', toggleMirror);
-    if (mirrorBtn2) mirrorBtn2.addEventListener('click', toggleMirror);
+    // Each row's Enable Mirror drives its own pair; the teleop tab's big button drives the selected pair.
+    for (const pair of PAIRS) {
+      pairEl('btn-toggle-mirror', pair)?.addEventListener('click', () => toggleMirror(pair));
+    }
+    document.getElementById('btn-big-mirror')?.addEventListener('click', () => toggleMirror(this.pair));
 
     const recBtn = document.getElementById('btn-record-trajectory');
     if (recBtn) {
       recBtn.addEventListener('click', async () => {
-        this.isRecording = !this.isRecording;
-        await fetch('/api/trajectory/record', {
+        const pair = this.pair;
+        const res = await fetch('/api/trajectory/record', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: this.isRecording ? 'start' : 'stop' }),
+          body: JSON.stringify({ action: this.recording[pair] ? 'stop' : 'start', pair }),
         });
-        recBtn.innerText = this.isRecording ? '⏹ Stop Recording' : '⏺ Record Demonstration';
-        recBtn.className = this.isRecording ? 'btn-small btn-red' : 'btn-small btn-outline';
+        this.recording[pair] = (await res.json()).recording;
+        this.updateRecordButton();
       });
     }
 
     const exportBtn = document.getElementById('btn-export-lerobot');
     if (exportBtn) {
       exportBtn.addEventListener('click', async () => {
-        const res = await fetch('/api/trajectory/data');
+        const res = await fetch(`/api/trajectory/data?pair=${this.pair}`);
         const data = await res.json();
         const blob = new Blob([JSON.stringify(data.trajectory, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `lerobot_so101_trajectory_${Date.now()}.json`;
+        a.download = `lerobot_so101_pair${this.pair}_trajectory_${Date.now()}.json`;
         a.click();
       });
     }
   }
 
   updateMirrorButtons() {
-    const b1 = document.getElementById('btn-toggle-mirror');
-    const b2 = document.getElementById('btn-big-mirror');
-    if (this.isMirroring) {
-      if (b1) {
-        b1.innerText = '⏹ Disable Mirror Mode';
-        b1.className = 'btn-small btn-amber';
-      }
-      if (b2) {
-        b2.innerText = '⏹ Stop Teleoperation';
-        b2.className = 'btn-small btn-amber';
-      }
-    } else {
-      if (b1) {
-        b1.innerText = '⚡ Enable Mirror (Leader ➔ Follower)';
-        b1.className = 'btn-small btn-outline';
-      }
-      if (b2) {
-        b2.innerText = '▶ Start Live Teleoperation';
-        b2.className = 'btn-small btn-amber';
-      }
+    const setButton = (btn, text, className) => {
+      if (!btn || (btn.innerText === text && btn.className === className)) return;
+      btn.innerText = text;
+      btn.className = className;
+    };
+    for (const pair of PAIRS) {
+      const on = this.mirroring[pair];
+      setButton(pairEl('btn-toggle-mirror', pair), on ? 'Disable Mirror' : 'Enable Mirror', on ? 'btn-small btn-amber' : 'btn-small btn-outline');
     }
+    const bigOn = this.mirroring[this.pair];
+    setButton(document.getElementById('btn-big-mirror'),
+      bigOn ? `Stop Teleoperation (${PAIR_LABELS[this.pair].long} pair)` : `Start Live Teleoperation (${PAIR_LABELS[this.pair].long} pair)`, 'btn-small btn-amber btn-tall');
+  }
+
+  updateRecordButton() {
+    const recBtn = document.getElementById('btn-record-trajectory');
+    if (!recBtn) return;
+    const on = this.recording[this.pair];
+    const text = on ? 'Stop Recording' : 'Record Demonstration';
+    if (recBtn.innerText === text) return;
+    recBtn.innerText = text;
+    recBtn.className = on ? 'btn-small btn-red btn-tall' : 'btn-small btn-outline btn-tall';
   }
 
   setupIKControls() {
@@ -792,7 +1100,7 @@ class AppState {
       const res = await fetch('/api/ik/solve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ x, y, z }),
+        body: JSON.stringify({ x, y, z, pair: this.pair }),
       });
       const data = await res.json();
       if (data.angles) {
@@ -1007,7 +1315,7 @@ class AppState {
     const offsetIn = document.getElementById('tune-offset');
 
     const updateInputs = (sid) => {
-      const t = this.tuningState[sid] || { p: 32, i: 0, d: 0, overload_limit: 30, max_torque: 1000, offset: 0 };
+      const t = this.tuningState[this.pair][sid] || { p: 32, i: 0, d: 0, overload_limit: 30, max_torque: 1000, offset: 0 };
       pSlider.value = t.p;
       dSlider.value = t.d;
       iSlider.value = t.i;
@@ -1023,6 +1331,7 @@ class AppState {
       servoSelect.addEventListener('change', (e) => {
         updateInputs(parseInt(e.target.value));
       });
+      this.refreshTuningInputs = () => updateInputs(parseInt(servoSelect.value));
     }
 
     [pSlider, dSlider, iSlider].forEach(s => {
@@ -1035,7 +1344,9 @@ class AppState {
 
     document.getElementById('btn-apply-tuning').addEventListener('click', async () => {
       const sid = parseInt(servoSelect.value);
+      const pair = this.pair;
       const payload = {
+        pair,
         id: sid,
         p: parseInt(pSlider.value),
         d: parseInt(dSlider.value),
@@ -1046,7 +1357,7 @@ class AppState {
         offset: parseInt(offsetIn.value),
       };
 
-      this.tuningState[sid] = payload;
+      this.tuningState[pair][sid] = payload;
       const res = await fetch('/api/tuning/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1054,7 +1365,9 @@ class AppState {
       });
       const data = await res.json();
       if (data.success) {
-        alert(`Servo ID ${sid} tuning synchronized to MuJoCo & Feetech EEPROM!`);
+        alert(pair === 'A'
+          ? `Servo ID ${sid} tuning synchronized to MuJoCo & Feetech EEPROM!`
+          : `${PAIR_LABELS[pair].long} pair servo ID ${sid} tuning written (MuJoCo simulates the ${pairName('A')} only).`);
       }
     });
   }
@@ -1075,16 +1388,17 @@ class AppState {
       }
     });
 
-    document.getElementById('btn-estop').addEventListener('click', () => {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send(JSON.stringify({
-          action: 'set_torque',
-          arm: 'both',
-          id: 'all',
-          enable: false,
-        }));
+    document.getElementById('btn-estop').addEventListener('click', async () => {
+      // REST, not the socket: it reports whether each arm actually got the release.
+      try {
+        const res = await fetch('/api/estop', { method: 'POST' });
+        const d = await res.json();
+        alert(d.success
+          ? 'E-STOP latched: mirroring stopped and torque released on every connected arm in both pairs. Motion is refused until you reset it.'
+          : 'E-STOP latched, but a release was not confirmed (' + JSON.stringify(d.released) + '). Pull the 12 V lead now.');
+      } catch (e) {
+        alert('E-STOP could not reach the server. Pull the 12 V lead now.');
       }
-      alert('EMERGENCY STOP: Torques released on all arms.');
     });
 
     document.getElementById('btn-torque-all-on').addEventListener('click', () => {

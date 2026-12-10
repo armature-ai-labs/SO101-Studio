@@ -7,6 +7,7 @@ and Unified Sim-to-Real PID / Overload Tuning.
 import os
 import json
 import math
+import random
 import time
 import serial
 import serial.tools.list_ports
@@ -14,6 +15,12 @@ import threading
 import numpy as np
 
 from hardware.feetech_protocol import (
+    ADDR_MIN_ANGLE,
+    ADDR_PRESENT_CURRENT,
+    ADDR_PRESENT_LOAD,
+    ADDR_PRESENT_POSITION,
+    ADDR_TORQUE_ENABLE,
+    packet_read,
     packet_read_position,
     packet_write_position,
     packet_set_torque,
@@ -127,6 +134,58 @@ def interpolate_cartesian_path(start_xyz, end_xyz, steps=15, pitch=0.0):
     return path_deg
 
 
+TICKS_MIN, TICKS_MAX = 0, 4095
+SERVO_IDS = range(1, 7)
+READ_MAX_AGE_S = 0.2          # a joint reading older than this is stale: never mirror from it
+MAX_MISSED_READS = 5          # consecutive stale leader cycles (~165 ms at 30 Hz) before mirroring latches off
+MAX_STEP_TICKS = 60           # per-cycle follower goal change (~5 degrees at 30 Hz, ~160 deg/s)
+TORQUE_WRITE_TRIES = 3        # a torque change is re-sent until the servo reads it back
+TORQUE_SETTLE_S = 0.002       # lets the servo's status reply to the write arrive before the read-back
+MANUAL_IDLE_S = 0.5           # a manual goal after this long without one starts a new move from the measured pose
+ALIGN_TOLERANCE_TICKS = 200   # leader and follower must agree within ~18 degrees per joint before mirroring starts
+SOFT_START_S = 1.5            # mirroring ramps its speed up over this long, so closing the start gap is a glide, not a jerk
+SOFT_START_MIN_STEP_TICKS = 4 # per-cycle step at the very start (~10 deg/s), rising linearly to MAX_STEP_TICKS
+READ_TIMEOUT_S = 0.008        # one servo's reply window per READ transaction
+ANGLE_LIMITS_BYTES = 4        # Min Angle Limit (0x09, 2 bytes) then Max Angle Limit (0x0B, 2 bytes)
+LIMIT_READ_ATTEMPTS = 3
+FULL_RANGE = (TICKS_MIN, TICKS_MAX)
+CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config")
+
+# Servo health: one servo's Present_Load..Present_Current block per READ, a whole arm swept HEALTH_SWEEP_HZ times a second.
+HEALTH_SWEEP_HZ = 2
+HEALTH_READ_PERIOD_S = 1 / (HEALTH_SWEEP_HZ * len(SERVO_IDS))   # ~83 ms: at most one health READ per 30 Hz cycle
+HEALTH_SPAN_BYTES = ADDR_PRESENT_CURRENT + 2 - ADDR_PRESENT_LOAD   # 0x3C..0x46: load(2) voltage(1) temperature(1) .. current(2)
+HEALTH_SHORT_SPAN_BYTES = 4                                       # load, voltage, temperature: servos without Present_Current
+CURRENT_GIVE_UP_AFTER = 5     # long reads missed while positions answer before the arm reads without Present_Current
+LOAD_MAGNITUDE_MASK, LOAD_SIGN_BIT = 0x3FF, 1 << 10   # sign-magnitude, bit 10 (LeRobot's STS encoding table)
+LOAD_PCT_PER_UNIT = 0.1
+CURRENT_MAGNITUDE_MASK = 0x7FFF
+VOLTS_PER_UNIT = 0.1
+AMPS_PER_CURRENT_UNIT = 0.0065
+MOCK_IDLE_TEMP_C = 31.0
+MOCK_TEMP_C_PER_LOAD_PCT = 0.05
+MOCK_SUPPLY_V = 12.1
+MOCK_SAG_V_PER_LOAD_PCT = 0.004
+MOCK_HOLD_LOAD_PCT = 12.0     # a mock servo holding its pose under torque
+MOCK_MOVE_LOAD_PCT = 40.0     # extra load at a full MAX_STEP_TICKS step
+MOCK_LOAD_JITTER_PCT = 2.0
+MOCK_STALL_A = 2.7            # STS3215 stall current at 12 V
+
+
+def decode_health(data):
+    """One servo's health from its Present_Load.. block; current_a is None when the short block was read."""
+    raw_load = data[0] | (data[1] << 8)
+    load_pct = (raw_load & LOAD_MAGNITUDE_MASK) * LOAD_PCT_PER_UNIT
+    current_at = ADDR_PRESENT_CURRENT - ADDR_PRESENT_LOAD
+    current = data[current_at] | (data[current_at + 1] << 8) if len(data) >= HEALTH_SPAN_BYTES else None
+    return {
+        "temperature_c": float(data[3]),
+        "voltage_v": round(data[2] * VOLTS_PER_UNIT, 1),
+        "load_pct": round(-load_pct if raw_load & LOAD_SIGN_BIT else load_pct, 1),
+        "current_a": None if current is None else round((current & CURRENT_MAGNITUDE_MASK) * AMPS_PER_CURRENT_UNIT, 4),
+    }
+
+
 class SO100ArmDevice:
     def __init__(self, name="arm", role="follower"):
         self.name = name
@@ -142,8 +201,9 @@ class SO100ArmDevice:
         self.positions = dict(PARKED_REST_TICKS)
         self.target_positions = dict(PARKED_REST_TICKS)
         self.torques = {1: True, 2: True, 3: True, 4: True, 5: True, 6: True}
-        self.temperatures = {1: 34, 2: 35, 3: 36, 4: 33, 5: 32, 6: 31}
-        self.voltages = {1: 12.1, 2: 12.0, 3: 12.1, 4: 12.1, 5: 12.2, 6: 12.1}
+        self.health = dict.fromkeys(SERVO_IDS)   # {sid: {temperature_c, voltage_v, load_pct, current_a}} once read
+        self.health_span, self.long_health_misses = HEALTH_SPAN_BYTES, 0
+        self.health_next, self.health_read_at = SERVO_IDS[0], 0.0
         
         # Tuning parameters (PID, Overload, Zero Offsets)
         self.tuning = {
@@ -151,23 +211,41 @@ class SO100ArmDevice:
             for sid in range(1, 7)
         }
         
+        self.angle_limits = dict.fromkeys(SERVO_IDS, FULL_RANGE)   # each servo's own Min/Max goal, read on connect
+        self.read_ok_at = {sid: 0.0 for sid in SERVO_IDS}   # monotonic time of each servo's last valid reply
+        self.errors = {sid: 0 for sid in SERVO_IDS}         # status byte of each servo's last reply (32 = overload)
+        self.manual_goals = {}   # slider/IK goals not yet reached; step_manual_goals walks toward them
+        self.manual_at = {}      # monotonic time of each joint's last manual goal
         self.lock = threading.Lock()
+
+    def fresh(self, max_age_s=READ_MAX_AGE_S):
+        """True when every joint answered recently. Mock arms are always fresh."""
+        if self.is_mock:
+            return True
+        now = time.monotonic()
+        return self.is_connected and all(now - t <= max_age_s for t in self.read_ok_at.values())
 
     def connect(self, port_name, baudrate=1000000, mock=False):
         self.port_name = port_name
         self.baudrate = baudrate
         self.is_mock = mock
+        self.health = dict.fromkeys(SERVO_IDS)
+        self.health_span, self.long_health_misses = HEALTH_SPAN_BYTES, 0
 
         if not mock and port_name and port_name != "MOCK":
             try:
                 self.serial = serial.Serial(port_name, baudrate=baudrate, timeout=0.015)
                 self.is_connected = True
                 self.is_mock = False
+                self.angle_limits, unread = self.read_angle_limits()
                 if self.role == "leader":
                     self.set_all_torque(False)
                 else:
-                    self.set_all_torque(True)
-                return True, f"Connected to physical serial port {port_name} @ {baudrate} bps"
+                    # Connecting must never move the arm: the follower's torque stays off until mirroring starts.
+                    for sid in range(1, 7):
+                        self.torques[sid] = False
+                note = f" (angle limits unread on servos {unread}: goals there use 0..4095)" if unread else ""
+                return True, f"Connected to physical serial port {port_name} @ {baudrate} bps{note}"
             except Exception as e:
                 self.is_mock = False
                 self.is_connected = False
@@ -176,23 +254,26 @@ class SO100ArmDevice:
         else:
             self.is_connected = True
             self.is_mock = True
+            self.angle_limits = dict.fromkeys(SERVO_IDS, FULL_RANGE)
             return True, f"Connected to Virtual {self.name.capitalize()} Simulation"
 
     def disconnect(self):
+        self.clear_manual_goals()
         with self.lock:
+            still_on = []
             if not self.is_mock and self.serial and self.serial.is_open:
+                still_on = [sid for sid in SERVO_IDS if not self._write_torque_confirmed(sid, False)]
                 try:
-                    for sid in range(1, 7):
-                        self.serial.write(packet_set_torque(sid, False))
-                        time.sleep(0.001)
                     self.serial.close()
                 except Exception:
                     pass
             self.serial = None
             self.is_connected = False
-            for sid in range(1, 7):
+            for sid in SERVO_IDS:
                 self.torques[sid] = False
-            return True, f"{self.name} disconnected successfully."
+            if still_on:
+                return True, f"{self.name} disconnected, but joints {still_on} did not confirm torque off: pull its 12 V lead."
+            return True, f"{self.name} disconnected; torque off on every joint."
 
     def read_positions(self):
         with self.lock:
@@ -200,24 +281,16 @@ class SO100ArmDevice:
                 return dict(self.positions)
 
             if not self.is_mock and self.serial and self.serial.is_open:
-                for sid in range(1, 7):
+                for sid in SERVO_IDS:
                     try:
-                        self.serial.reset_input_buffer()
-                        self.serial.write(packet_read_position(sid))
-                        t_start = time.perf_counter()
-                        buf = bytearray()
-                        while time.perf_counter() - t_start < 0.008:
-                            if self.serial.in_waiting:
-                                buf.extend(self.serial.read(self.serial.in_waiting))
-                                parsed = parse_response(bytes(buf))
-                                if parsed:
-                                    p_id, err, data = parsed
-                                    if p_id == sid and len(data) >= 2:
-                                        self.positions[sid] = data[0] | (data[1] << 8)
-                                        break
-                            time.sleep(0.0003)
+                        reply = self._read_register(sid, ADDR_PRESENT_POSITION, 2)
                     except Exception:
-                        pass
+                        continue
+                    if reply:
+                        err, data = reply
+                        self.positions[sid] = data[0] | (data[1] << 8)
+                        self.read_ok_at[sid] = time.monotonic()
+                        self.errors[sid] = err
             else:
                 for sid in range(1, 7):
                     diff = self.target_positions[sid] - self.positions[sid]
@@ -228,9 +301,94 @@ class SO100ArmDevice:
 
             return dict(self.positions)
 
-    def write_position(self, servo_id, pos_ticks, speed=0, acc=0):
+    def _read_register(self, servo_id, addr, length):
+        """One READ transaction; returns (status, data) or None without a valid reply in time. Caller holds self.lock."""
+        self.serial.reset_input_buffer()
+        self.serial.write(packet_read(servo_id, addr, length))
+        t_start = time.perf_counter()
+        buf = bytearray()
+        while time.perf_counter() - t_start < READ_TIMEOUT_S:
+            if self.serial.in_waiting:
+                buf.extend(self.serial.read(self.serial.in_waiting))
+                parsed = parse_response(bytes(buf))
+                if parsed:
+                    p_id, err, data = parsed
+                    if p_id == servo_id and len(data) >= length:
+                        return err, data
+            time.sleep(0.0003)
+        return None
+
+    def poll_health(self):
+        """Reads the next servo's health when it is due: at most one small READ per call."""
+        now = time.monotonic()
+        if not self.is_connected or now - self.health_read_at < HEALTH_READ_PERIOD_S:
+            return
+        self.health_read_at = now
+        sid = self.health_next
+        self.health_next = sid % len(SERVO_IDS) + 1
+        if self.is_mock:
+            self.health[sid] = self._mock_health(sid)
+            return
         with self.lock:
-            pos_ticks = max(0, min(4095, int(pos_ticks)))
+            if not (self.serial and self.serial.is_open):
+                return
+            try:
+                reply = self._read_register(sid, ADDR_PRESENT_LOAD, self.health_span)
+            except Exception:
+                reply = None
+        if reply:
+            self.health[sid] = decode_health(reply[1])
+            return
+        if self.health_span == HEALTH_SPAN_BYTES and self.fresh():
+            self.long_health_misses += 1
+            if self.long_health_misses >= CURRENT_GIVE_UP_AFTER:
+                self.health_span = HEALTH_SHORT_SPAN_BYTES
+
+    def _mock_health(self, sid):
+        """Plausible values for a mock servo: load follows how far it still has to go, current and sag follow load."""
+        effort = min(1.0, abs(self.target_positions[sid] - self.positions[sid]) / MAX_STEP_TICKS)
+        held_pct = MOCK_HOLD_LOAD_PCT if self.torques[sid] else 0.0
+        load_pct = held_pct + MOCK_MOVE_LOAD_PCT * effort + random.uniform(0.0, MOCK_LOAD_JITTER_PCT)
+        return {
+            "temperature_c": round(MOCK_IDLE_TEMP_C + MOCK_TEMP_C_PER_LOAD_PCT * load_pct, 1),
+            "voltage_v": round(MOCK_SUPPLY_V - MOCK_SAG_V_PER_LOAD_PCT * load_pct, 2),
+            "load_pct": round(load_pct, 1),
+            "current_a": round(load_pct / 100 * MOCK_STALL_A, 3),
+        }
+
+    def read_angle_limits(self):
+        """Each servo's own Min/Max Angle Limit. A goal past them makes it report status 16 (angle error).
+        Returns (limits, unread servo ids); an unread servo keeps the full 0..4095 range."""
+        limits = dict.fromkeys(SERVO_IDS, FULL_RANGE)
+        unread = []
+        with self.lock:
+            for sid in SERVO_IDS:
+                reply = None
+                for _ in range(LIMIT_READ_ATTEMPTS):
+                    try:
+                        reply = self._read_register(sid, ADDR_MIN_ANGLE, ANGLE_LIMITS_BYTES)
+                    except Exception:
+                        reply = None
+                    if reply:
+                        break
+                if not reply:
+                    unread.append(sid)
+                    continue
+                data = reply[1]
+                low, high = data[0] | (data[1] << 8), data[2] | (data[3] << 8)
+                if low < high:   # Min >= Max means multi-turn mode: no position limit
+                    limits[sid] = (max(TICKS_MIN, low), min(TICKS_MAX, high))
+        return limits, unread
+
+    def clamp_goal(self, servo_id, ticks):
+        low, high = self.angle_limits[servo_id]
+        return max(low, min(high, int(ticks)))
+
+    def write_position(self, servo_id, pos_ticks, speed=0, acc=0):
+        if servo_id not in SERVO_IDS:
+            return
+        with self.lock:
+            pos_ticks = self.clamp_goal(servo_id, pos_ticks)
             self.target_positions[servo_id] = pos_ticks
 
             if not self.is_mock and self.serial and self.serial.is_open:
@@ -243,32 +401,87 @@ class SO100ArmDevice:
                 self.positions[servo_id] = pos_ticks
 
     def write_all_positions(self, pos_dict, speed=0, acc=0):
+        goals = {int(sid): self.clamp_goal(int(sid), pos) for sid, pos in pos_dict.items() if int(sid) in SERVO_IDS}
         with self.lock:
-            for sid, pos in pos_dict.items():
-                self.target_positions[sid] = max(0, min(4095, int(pos)))
-            
+            self.target_positions.update(goals)
             if not self.is_mock and self.serial and self.serial.is_open:
                 try:
-                    cmd = packet_sync_write_positions(pos_dict, speed, acc)
-                    self.serial.write(cmd)
+                    self.serial.write(packet_sync_write_positions(goals, speed, acc))
                 except Exception:
                     pass
-            for sid, pos in pos_dict.items():
-                self.positions[sid] = max(0, min(4095, int(pos)))
+            else:
+                self.positions.update(goals)
 
     def set_torque(self, servo_id, enable: bool):
+        """False unless the servo reads the new state back (the cached state then stays as it was)."""
         with self.lock:
-            self.torques[servo_id] = enable
-            if not self.is_mock and self.serial and self.serial.is_open:
-                try:
-                    cmd = packet_set_torque(servo_id, enable)
-                    self.serial.write(cmd)
-                except Exception:
-                    pass
+            if self.is_mock or not self.is_connected:
+                self.torques[servo_id] = enable
+                return self.is_connected
+            if not (self.serial and self.serial.is_open):
+                return False
+            return self._write_torque_confirmed(servo_id, enable)
+
+    def _write_torque_confirmed(self, servo_id, enable):
+        """Caller holds self.lock. HX servos sometimes miss a write, so it is re-sent until a read-back agrees."""
+        for _ in range(TORQUE_WRITE_TRIES):
+            try:
+                self.serial.write(packet_set_torque(servo_id, enable))
+                time.sleep(TORQUE_SETTLE_S)
+                reply = self._read_register(servo_id, ADDR_TORQUE_ENABLE, 1)
+            except Exception:
+                continue
+            if reply and reply[1][0] == int(enable):
+                self.torques[servo_id] = enable
+                return True
+        return False
 
     def set_all_torque(self, enable: bool):
-        for sid in range(1, 7):
-            self.set_torque(sid, enable)
+        return all([self.set_torque(sid, enable) for sid in SERVO_IDS])
+
+    def hold_current_pose(self):
+        """Set every goal to the measured pose, so enabling torque doesn't jump to an old goal."""
+        measured = self.read_positions()
+        if not self.fresh():
+            return False
+        self.write_all_positions(measured)
+        return True
+
+    def set_manual_goal(self, servo_id, ticks):
+        """Queue a manual goal. Nothing moves until step_manual_goals runs in the bus loop."""
+        if servo_id not in SERVO_IDS:
+            return
+        with self.lock:
+            now = time.monotonic()
+            if now - self.manual_at.get(servo_id, 0.0) > MANUAL_IDLE_S:   # a new move starts where the joint is;
+                self.target_positions[servo_id] = self.positions[servo_id]   # a streamed one (replay) keeps walking
+            self.manual_at[servo_id] = now
+            self.manual_goals[servo_id] = self.clamp_goal(servo_id, ticks)
+
+    def set_manual_goals(self, pos_dict):
+        for sid, ticks in pos_dict.items():
+            self.set_manual_goal(int(sid), ticks)
+
+    def clear_manual_goals(self):
+        with self.lock:
+            self.manual_goals.clear()
+
+    def step_manual_goals(self):
+        """One loop cycle of manual motion: each queued joint's goal moves at most MAX_STEP_TICKS, so a
+        slider dragged end to end can't snap the arm. Needs a fresh read."""
+        if not self.manual_goals or not self.fresh():
+            return
+        with self.lock:
+            pending = dict(self.manual_goals)
+        # Steps walk from the last goal, not the measured pose: under load the error (and so the force) must
+        # grow past one step, or a soft follower (P 16) stalls holding the arm's weight.
+        steps = {sid: max(self.target_positions[sid] - MAX_STEP_TICKS, min(self.target_positions[sid] + MAX_STEP_TICKS, goal))
+                 for sid, goal in pending.items()}
+        self.write_all_positions(steps)
+        with self.lock:
+            for sid, goal in pending.items():
+                if steps[sid] == goal and self.manual_goals.get(sid) == goal:
+                    del self.manual_goals[sid]
 
     def apply_tuning(self, servo_id, p, i, d, max_torque=1000, offset=0, overload_limit=30):
         with self.lock:
@@ -286,7 +499,7 @@ class SO100ArmDevice:
                         self.serial.write(pkt)
                         time.sleep(0.002)
                     # Write Overload
-                    o_pkts = packet_write_overload_protection(servo_id, overload_limit)
+                    o_pkts = packet_write_overload_protection(servo_id, max(0, min(1000, int(max_torque))))
                     for pkt in o_pkts:
                         self.serial.write(pkt)
                         time.sleep(0.002)
@@ -295,11 +508,18 @@ class SO100ArmDevice:
 
 
 class LeaderFollowerManager:
-    def __init__(self):
+    """One leader -> follower pair with its own bus lock, mirroring, readiness, recording and calibration file."""
+
+    def __init__(self, pair="A"):
+        self.pair = pair
+        self.calibration_path = os.path.join(CONFIG_DIR, "calibration.json" if pair == "A" else f"calibration_{pair}.json")
         self.leader = SO100ArmDevice("Leader Arm", role="leader")
         self.follower = SO100ArmDevice("Follower Arm", role="follower")
         
         self.is_mirroring = False
+        self.estopped = False
+        self.fault = None
+        self.missed_reads = 0
         self.mirror_thread = None
         self.recording = False
         self.recorded_trajectory = []
@@ -323,11 +543,20 @@ class LeaderFollowerManager:
         }
         self.load_persisted_calibration()
 
+    @property
+    def has_connected_arm(self):
+        return self.leader.is_connected or self.follower.is_connected
+
+    def poll_health(self):
+        """One servo's health per arm when due. The bus loop calls it after the cycle's mirror write."""
+        with self.bus_lock:
+            self.leader.poll_health()
+            self.follower.poll_health()
+
     def load_persisted_calibration(self):
         try:
-            cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "calibration.json")
-            if os.path.exists(cfg_path):
-                with open(cfg_path, "r") as f:
+            if os.path.exists(self.calibration_path):
+                with open(self.calibration_path, "r") as f:
                     data = json.load(f)
                     if "zero_offsets" in data:
                         for k, v in data["zero_offsets"].items():
@@ -360,17 +589,75 @@ class LeaderFollowerManager:
 
     def start_teleoperation(self):
         """
-        Engages bilateral teleoperation.
-        Leader arm torque is released (FREE) for smooth kinesthetic teaching.
-        Follower arm torque is active (HOLDING) to stiffly track Leader movements.
+        Engages bilateral teleoperation, refusing unless it can start without a jump:
+        no latched stop, both arms answering, and both poses within ALIGN_TOLERANCE_TICKS.
+        Returns (ok, message).
         """
-        self.is_mirroring = True
-        self.leader.set_all_torque(False)
-        self.follower.set_all_torque(True)
+        if self.estopped:
+            return False, "E-stop is latched: reset it first."
+        if self.is_range_sweeping:
+            return False, "Finish the range sweep first."
+        with self.bus_lock:
+            if not (self.leader.is_connected and self.follower.is_connected):
+                return False, "Connect both arms first."
+            leader_pos = self.leader.read_positions()
+            follower_pos = self.follower.read_positions()
+            if not (self.leader.fresh() and self.follower.fresh()):
+                return False, "An arm is not answering on every joint; check its cable and 12 V."
+            off = {sid: abs(leader_pos[sid] - follower_pos[sid]) for sid in SERVO_IDS}
+            worst = max(off, key=off.get)
+            if off[worst] > ALIGN_TOLERANCE_TICKS:
+                return False, (f"Arms not aligned: joint {worst} differs by {off[worst]} ticks "
+                               f"(limit {ALIGN_TOLERANCE_TICKS}). Pose the leader like the follower, then retry.")
+            if not self.leader.set_all_torque(False):
+                return False, "Could not release the leader's torque."
+            self.follower.write_all_positions(follower_pos)   # hold where it is before torque comes on
+            if not self.follower.set_all_torque(True):
+                return False, "Could not enable the follower's torque."
+            self.follower.clear_manual_goals()
+            self.mirror_started_at = time.monotonic()
+            self.fault, self.missed_reads, self.is_mirroring = None, 0, True
+        return True, "Mirroring."
 
-    def stop_teleoperation(self):
-        """Disengages bilateral teleoperation."""
+    def mirror_readiness(self, leader_pos, follower_pos):
+        """What start_teleoperation would check, for the UI to show live: arms answering, no stop, joints aligned."""
+        joints = {sid: abs(int(leader_pos[sid]) - int(follower_pos[sid])) for sid in SERVO_IDS}
+        checks = {
+            "leader": self.leader.is_connected and self.leader.fresh(),
+            "follower": self.follower.is_connected and self.follower.fresh() and not any(self.follower.errors.values()),
+            "estop_clear": not self.estopped and not self.is_range_sweeping,
+        }
+        aligned = {sid: off <= ALIGN_TOLERANCE_TICKS for sid, off in joints.items()}
+        return {"checks": checks, "follower_errors": {sid: e for sid, e in self.follower.errors.items() if e}, "joint_offsets": joints, "aligned": aligned, "tolerance": ALIGN_TOLERANCE_TICKS,
+                "ready": all(checks.values()) and all(aligned.values())}
+
+    def stop_teleoperation(self, fault=None):
+        """Disengages bilateral teleoperation. The follower keeps holding its last goal."""
         self.is_mirroring = False
+        if fault:
+            self.fault = fault
+
+    def emergency_stop(self):
+        """Latched stop for both arms: mirroring off, torque released, motion refused until reset.
+        Returns {role: release confirmed} for each connected arm."""
+        self.is_mirroring = False
+        self.is_range_sweeping = False
+        self.estopped = True
+        self.leader.clear_manual_goals()
+        self.follower.clear_manual_goals()
+        self.fault = "E-stop pressed"
+        with self.bus_lock:
+            released = {role: arm.set_all_torque(False)
+                        for role, arm in (("leader", self.leader), ("follower", self.follower)) if arm.is_connected}
+        return released
+
+    def reset_emergency_stop(self):
+        self.estopped = False
+        self.fault = None
+
+    def mirror_step_ticks(self):
+        ramp = min(1.0, (time.monotonic() - self.mirror_started_at) / SOFT_START_S)
+        return round(SOFT_START_MIN_STEP_TICKS + ramp * (MAX_STEP_TICKS - SOFT_START_MIN_STEP_TICKS))
 
     def teleop_step(self):
         """
@@ -385,9 +672,20 @@ class LeaderFollowerManager:
             # 1. Read Leader arm (Teacher)
             leader_pos = self.leader.read_positions()
 
-            # 2. Synchronous write to Follower (Robot)
-            self.follower.write_all_positions(leader_pos, speed=0, acc=0)
-            follower_pos = dict(self.follower.positions)
+            # 2. Write to Follower only from a complete, fresh leader sample, rate-limited per joint
+            if self.leader.fresh():
+                self.missed_reads = 0
+                goals, step = {}, self.mirror_step_ticks()
+                for sid in SERVO_IDS:
+                    last = self.follower.target_positions[sid]
+                    goals[sid] = max(last - step, min(last + step, leader_pos[sid]))
+                self.follower.write_all_positions(goals, speed=0, acc=0)
+            else:
+                self.missed_reads += 1
+                if self.missed_reads >= MAX_MISSED_READS:
+                    self.stop_teleoperation(fault="Leader stopped answering: mirroring stopped, follower holding")
+            # 3. Report what the follower measures, not what it was told
+            follower_pos = self.follower.read_positions()
 
             # 3. Demonstration recording
             if self.recording:
@@ -514,14 +812,16 @@ class LeaderFollowerManager:
             offset = 2048 - ticks
             offsets[sid] = offset
             self.calibrated_zero_offsets[sid] = offset
-            self.follower.apply_tuning(sid, p=32, i=0, d=0, offset=offset)
-        return {"success": True, "offsets": offsets, "message": "Zero calibration offsets applied."}
+        # Offsets are kept in software only: the old servo write never sent the offset and set torque limit 30/1000.
+        return {"success": True, "offsets": offsets, "message": "Zero offsets recorded (not written to the servos)."}
 
     def start_range_sweep(self):
         """
         Releases Follower and Leader torque so operator can freely rotate each joint
         to its physical hard limits (mechanical stops) to calibrate operational envelope.
         """
+        if self.estopped or self.is_mirroring:
+            return {"success": False, "message": "Stop mirroring (and reset any E-stop) before a range sweep."}
         self.is_range_sweeping = True
         self.leader.set_all_torque(False)
         self.follower.set_all_torque(False)
@@ -550,7 +850,8 @@ class LeaderFollowerManager:
         Stops range sweep, locks joints back with torque enabled, and registers calibrated limits.
         """
         self.is_range_sweeping = False
-        self.follower.set_all_torque(True)
+        if not self.estopped and self.follower.hold_current_pose():
+            self.follower.set_all_torque(True)
         for sid, d in self.range_sweep_data.items():
             self.calibrated_ranges[sid] = dict(d)
         return {
@@ -573,9 +874,8 @@ class LeaderFollowerManager:
                     "max": int(r.get("max", 4095)),
                 }
         try:
-            cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "calibration.json")
-            os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
-            with open(cfg_path, "w") as f:
+            os.makedirs(CONFIG_DIR, exist_ok=True)
+            with open(self.calibration_path, "w") as f:
                 json.dump({
                     "zero_offsets": self.calibrated_zero_offsets,
                     "ranges": self.calibrated_ranges,

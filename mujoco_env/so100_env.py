@@ -1,6 +1,6 @@
 """
 Authentic MuJoCo Simulation Environment for the ThinkRobotics SO-ARM101 (Hugging Face LeRobot).
-Uses the official Google DeepMind MuJoCo Menagerie `trs_so_arm100` CAD model.
+Uses TheRobotStudio's official SO-101 model (models/so101/so101_new_calib.xml, LeRobot's calibration convention).
 Supports Multi-Task RL and acts as the Bidirectional Physics Supervisor.
 """
 
@@ -20,87 +20,79 @@ JOINT_CONFIGS = [
 ]
 
 DEG_PER_TICK = 360.0 / 4096.0
-TICKS_PER_DEG = 4096.0 / 360.0
+
+CENTRE_TICKS = 2048    # LeRobot's calibration middle: so101_new_calib.xml puts every hinge's zero there
+GRIPPER_CLOSED_TICKS = 1650
+GRIPPER_OPEN_TICKS = 2650
+GRIPPER_CLOSED_RAD = -0.174
+GRIPPER_OPEN_RAD = 1.75
+
+# Sign of each hinge joint's MuJoCo angle per servo tick (the gripper keeps its own closed..open map). With LeRobot's
+# drive_mode 0 all are +1: raising J1's ticks turns the arm clockwise seen from above (the model's pan axis points down).
+JOINT_DIRECTION = {1: 1, 2: 1, 3: 1, 4: 1, 5: 1}
+HINGE_IDS = tuple(JOINT_DIRECTION)
+
 
 def ticks_to_mujoco_qpos(ticks_dict):
     """
-    Maps physical Feetech STS3215 servo ticks (12-bit, 0..4095)
-    to authentic DeepMind MuJoCo trs_so_arm100 joint coordinates (radians).
-    - J1 (Rotation): 2048 ticks = 0.0 rad (center forward).
-    - J2 (Pitch / Shoulder Lift): 2048 ticks = -1.5708 rad (90° upright vertical). Decreasing folds forward.
-    - J3 (Elbow Flex): 2048 ticks = +1.5708 rad (90° flex). Physical rest ~3130 ticks = 3.11 rad (folded).
-    - J4 (Wrist Pitch): 2048 ticks = 0.0 rad (inline with forearm). Rest ~2840 ticks = 1.215 rad.
-    - J5 (Wrist Roll): 2048 ticks = 0.0 rad (center). (-2.79..2.79 rad).
-    - J6 (Jaw / Gripper): 1650 ticks = -0.174 rad (closed, pads touching). 2650 ticks = 1.75 rad (fully open).
-      Clamped strictly to [-0.174, 1.75] rad to prevent Moving Jaw from penetrating Fixed Jaw.
+    Servo ticks (12-bit, 0..4095) -> so101_new_calib.xml joint angles (radians), unclamped: the env clamps to the
+    model's joint ranges. J1..J5: 2048 ticks = 0 rad, the middle pose (base forward, upper arm up, forearm forward,
+    wrist straight, roll centred). J6: 1650 ticks = closed, 2650 = fully open.
     """
-    deg_to_rad = math.pi / 180.0
-    
-    t1 = float(ticks_dict.get(1, 2048))
-    q0 = float(np.clip((t1 - 2048.0) * DEG_PER_TICK * deg_to_rad, -1.92, 1.92))
-    
-    t2 = float(ticks_dict.get(2, 2048))
-    q1 = float(np.clip(-1.5708 + (t2 - 2048.0) * DEG_PER_TICK * deg_to_rad, -3.32, 0.174))
-    
-    t3 = float(ticks_dict.get(3, 2048))
-    q2 = float(np.clip(1.5708 + (t3 - 2048.0) * DEG_PER_TICK * deg_to_rad, -0.174, 3.14))
-    
-    t4 = float(ticks_dict.get(4, 2048))
-    q3 = float(np.clip((t4 - 2048.0) * DEG_PER_TICK * deg_to_rad, -1.66, 1.66))
-    
-    t5 = float(ticks_dict.get(5, 2048))
-    q4 = float(np.clip((t5 - 2048.0) * DEG_PER_TICK * deg_to_rad, -2.79, 2.79))
-    
-    t6 = float(ticks_dict.get(6, 1650))
-    alpha = np.clip((t6 - 1650.0) / 1000.0, 0.0, 1.0)
-    q5 = float(-0.174 + alpha * 1.924)
-    
-    return [q0, q1, q2, q3, q4, q5]
+    hinges = [JOINT_DIRECTION[joint_id] * math.radians(ticks_to_deg(ticks_dict.get(joint_id, CENTRE_TICKS)))
+              for joint_id in HINGE_IDS]
+    gripper_ticks = float(ticks_dict.get(6, GRIPPER_CLOSED_TICKS))
+    opening = np.clip((gripper_ticks - GRIPPER_CLOSED_TICKS) / (GRIPPER_OPEN_TICKS - GRIPPER_CLOSED_TICKS), 0.0, 1.0)
+    gripper = GRIPPER_CLOSED_RAD + opening * (GRIPPER_OPEN_RAD - GRIPPER_CLOSED_RAD)
+    return [float(q) for q in hinges] + [float(gripper)]
+
 
 def mujoco_qpos_to_ticks(qpos):
-    rad_to_deg = 180.0 / math.pi
-    
-    t1 = int(round(qpos[0] * rad_to_deg * TICKS_PER_DEG + 2048))
-    t2 = int(round((qpos[1] + 1.5708) * rad_to_deg * TICKS_PER_DEG + 2048))
-    t3 = int(round((qpos[2] - 1.5708) * rad_to_deg * TICKS_PER_DEG + 2048))
-    t4 = int(round(qpos[3] * rad_to_deg * TICKS_PER_DEG + 2048))
-    t5 = int(round(qpos[4] * rad_to_deg * TICKS_PER_DEG + 2048))
-    alpha = (qpos[5] - (-0.174)) / 1.924
-    t6 = int(round(1650 + alpha * 1000))
-    
-    return {
-        1: max(0, min(4095, t1)),
-        2: max(0, min(4095, t2)),
-        3: max(0, min(4095, t3)),
-        4: max(0, min(4095, t4)),
-        5: max(0, min(4095, t5)),
-        6: max(0, min(4095, t6)),
-    }
+    ticks = {joint_id: deg_to_ticks(JOINT_DIRECTION[joint_id] * math.degrees(qpos[i]))
+             for i, joint_id in enumerate(HINGE_IDS)}
+    opening = (qpos[5] - GRIPPER_CLOSED_RAD) / (GRIPPER_OPEN_RAD - GRIPPER_CLOSED_RAD)
+    ticks[6] = max(0, min(4095, int(round(GRIPPER_CLOSED_TICKS + opening * (GRIPPER_OPEN_TICKS - GRIPPER_CLOSED_TICKS)))))
+    return ticks
 
-def ticks_to_deg(ticks: float, center: int = 2048) -> float:
+def ticks_to_deg(ticks: float, center: int = CENTRE_TICKS) -> float:
     return (float(ticks) - center) * DEG_PER_TICK
 
-def deg_to_ticks(deg: float, center: int = 2048) -> int:
+def deg_to_ticks(deg: float, center: int = CENTRE_TICKS) -> int:
     ticks = int(round(deg / DEG_PER_TICK + center))
     return max(0, min(4095, ticks))
 
 
+MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "so101", "scene_tabletop.xml")
+JOINT_NAMES = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
+ARM_BODIES = ["base", "shoulder", "upper_arm", "lower_arm", "wrist", "gripper", "moving_jaw_so101_v1"]
+GRIPPER_SITE = "gripperframe"
+# MuJoCo (z up, the SO-101 facing +x) -> three.js (y up, the arm facing +z): x_3 = y_m, y_3 = z_m, z_3 = x_m.
+MUJOCO_TO_THREE = np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]])
+
+
+def body_transforms(model, data):
+    """{body: {pos, mat}} for every arm link, in three.js coordinates (robot_3d.js applyTransformsToArm)."""
+    transforms = {}
+    for name in ARM_BODIES:
+        bid = model.body(name).id
+        transforms[name] = {
+            "pos": [round(float(x), 5) for x in MUJOCO_TO_THREE @ data.xpos[bid]],
+            "mat": [round(float(x), 5) for x in (MUJOCO_TO_THREE @ data.xmat[bid].reshape(3, 3)).flatten()],
+        }
+    return transforms
+
+
 class SO100MujocoEnv:
-    def __init__(self, model_path=None):
-        if model_path is None:
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-            model_path = os.path.join(base_dir, "models", "trs_so_arm100", "scene_tabletop.xml")
-        
+    def __init__(self, model_path=MODEL_PATH):
         self.model = mujoco.MjModel.from_xml_path(model_path)
         self.data = mujoco.MjData(self.model)
         self.data_leader = mujoco.MjData(self.model)
 
-        self.joint_names = ["Rotation", "Pitch", "Elbow", "Wrist_Pitch", "Wrist_Roll", "Jaw"]
-        self.joint_ids = [self.model.joint(name).id for name in self.joint_names]
-        self.actuator_names = ["Rotation", "Pitch", "Elbow", "Wrist_Pitch", "Wrist_Roll", "Jaw"]
-        self.actuator_ids = [self.model.actuator(name).id for name in self.actuator_names]
-        
-        self.gripper_site_id = self.model.site("gripper_site").id
+        self.joint_ids = [self.model.joint(name).id for name in JOINT_NAMES]
+        self.actuator_ids = [self.model.actuator(name).id for name in JOINT_NAMES]
+        self.qpos_min, self.qpos_max = self.model.jnt_range[self.joint_ids].T
+
+        self.gripper_site_id = self.model.site(GRIPPER_SITE).id
         self.target_mocap_id = self.model.body("target_sphere").mocapid[0]
         self.cube_body_id = self.model.body("target_cube").id
 
@@ -119,6 +111,9 @@ class SO100MujocoEnv:
         self.step_count = 0
         self.max_steps = 250
         self.reset()
+
+    def qpos_from_ticks(self, ticks_dict):
+        return np.clip(ticks_to_mujoco_qpos(ticks_dict), self.qpos_min, self.qpos_max).tolist()
 
     def generate_default_demonstration(self):
         traj = []
@@ -166,7 +161,7 @@ class SO100MujocoEnv:
 
         # Authentic resting / parked pose for SO-ARM101
         rest_ticks = {1: 2048, 2: 820, 3: 3130, 4: 2840, 5: 2048, 6: 1650}
-        q_rest = ticks_to_mujoco_qpos(rest_ticks)
+        q_rest = self.qpos_from_ticks(rest_ticks)
         for i, j_id in enumerate(self.joint_ids):
             rad = q_rest[i]
             qpos_adr = self.model.jnt_qposadr[j_id]
@@ -193,7 +188,7 @@ class SO100MujocoEnv:
         Direct kinematic synchronization of physical Follower arm ticks to MuJoCo solver.
         Eliminates PD controller lag/damping so 100% of real-time micro-movements are mirrored instantly.
         """
-        q_targets = ticks_to_mujoco_qpos(ticks_dict)
+        q_targets = self.qpos_from_ticks(ticks_dict)
         for i, j_id in enumerate(self.joint_ids):
             qpos_adr = self.model.jnt_qposadr[j_id]
             self.data.qpos[qpos_adr] = q_targets[i]
@@ -201,7 +196,7 @@ class SO100MujocoEnv:
         mujoco.mj_forward(self.model, self.data)
 
     def step_ticks(self, ticks_dict):
-        q_targets = ticks_to_mujoco_qpos(ticks_dict)
+        q_targets = self.qpos_from_ticks(ticks_dict)
         for _ in range(8):
             for i, act_id in enumerate(self.actuator_ids):
                 self.data.ctrl[act_id] = q_targets[i]
@@ -296,31 +291,13 @@ class SO100MujocoEnv:
     def get_state_dict(self):
         obs = self.get_observation()
         
-        # Ground-truth physics world transforms mapped to Three.js coordinates
-        # T matrix: x_3 = x_m, y_3 = z_m, z_3 = -y_m
-        T = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]])
-        body_names = ['Base', 'Rotation_Pitch', 'Upper_Arm', 'Lower_Arm', 'Wrist_Pitch_Roll', 'Fixed_Jaw', 'Moving_Jaw']
-        body_transforms = {}
-        for name in body_names:
-            bid = self.model.body(name).id
-            pos_m = self.data.xpos[bid]
-            mat_m = self.data.xmat[bid].reshape(3, 3)
-            pos_3 = T @ pos_m
-            # Forward transform of raw CAD STL link frame: M_3 = T @ R_m
-            mat_3 = T @ mat_m
-            body_transforms[name] = {
-                "pos": [round(float(x), 5) for x in pos_3.tolist()],
-                "mat": [round(float(x), 5) for x in mat_3.flatten().tolist()],
-            }
-
-        cube_pos_m = self.data.xpos[self.cube_body_id]
-        cube_pos_3 = T @ cube_pos_m
-        target_pos_3 = T @ obs["target_pos"]
-        bin_positions_3 = {name: (T @ pos).round(4).tolist() for name, pos in self.bin_positions.items()}
+        cube_pos_3 = MUJOCO_TO_THREE @ self.data.xpos[self.cube_body_id]
+        target_pos_3 = MUJOCO_TO_THREE @ obs["target_pos"]
+        bin_positions_3 = {name: (MUJOCO_TO_THREE @ pos).round(4).tolist() for name, pos in self.bin_positions.items()}
 
         return {
             "task": self.task_type,
-            "body_transforms": body_transforms,
+            "body_transforms": body_transforms(self.model, self.data),
             "cube_pos": [round(float(x), 4) for x in cube_pos_3.tolist()],
             "target_pos_3d": [round(float(x), 4) for x in target_pos_3.tolist()],
             "bin_positions_3d": bin_positions_3,
@@ -343,22 +320,8 @@ class SO100MujocoEnv:
         }
 
     def compute_leader_transforms(self, ticks_dict):
-        T = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]])
-        q_leader = ticks_to_mujoco_qpos(ticks_dict)
+        q_leader = self.qpos_from_ticks(ticks_dict)
         for i, j_id in enumerate(self.joint_ids):
             self.data_leader.qpos[self.model.jnt_qposadr[j_id]] = q_leader[i]
-
         mujoco.mj_forward(self.model, self.data_leader)
-        body_names = ['Base', 'Rotation_Pitch', 'Upper_Arm', 'Lower_Arm', 'Wrist_Pitch_Roll', 'Fixed_Jaw', 'Moving_Jaw']
-        leader_transforms = {}
-        for name in body_names:
-            bid = self.model.body(name).id
-            pos_m = self.data_leader.xpos[bid]
-            mat_m = self.data_leader.xmat[bid].reshape(3, 3)
-            pos_3 = T @ pos_m
-            mat_3 = T @ mat_m
-            leader_transforms[name] = {
-                "pos": [round(float(x), 5) for x in pos_3.tolist()],
-                "mat": [round(float(x), 5) for x in mat_3.flatten().tolist()],
-            }
-        return leader_transforms
+        return body_transforms(self.model, self.data_leader)
