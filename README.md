@@ -94,8 +94,10 @@ Then press **Start Live Teleoperation** (or **Enable Mirror** in the bar). The f
 | **MuJoCo Training** | Pick a benchmark task, then **Start Training**. You see the episode, success rate, tracking error and the reward curve. |
 | **Servo Tuning & PID** | Read and write PID gains, overload protection and the zero offset to the servo EEPROM. |
 
+![Coordinate (IK)](docs/images/studio-coordinate-ik.jpg)
 ![Action group](docs/images/studio-action-group.jpg)
 ![MuJoCo training](docs/images/studio-mujoco.jpg)
+![Servo tuning](docs/images/studio-servo-tuning.jpg)
 
 ### 7. 3D view and cameras
 
