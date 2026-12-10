@@ -1,127 +1,167 @@
-# SO101-Studio — Dual-Arm Robot Studio & MuJoCo RL Suite
+# SO101-Studio
 
-> **Created & Maintained by [Ronie Joseph](https://github.com/roniejosephv-star)** (`roniejosephv@gmail.com`) • **Armature AI Labs**  
-> **Repository**: [`https://github.com/armature-ai-labs/SO101-Studio`](https://github.com/armature-ai-labs/SO101-Studio) • **License**: [Apache 2.0](LICENSE)
+A browser studio for two pairs of SO-ARM101 arms (Feetech STS3215 servos, 1 Mbps): calibrate, drive joints, mirror a leader onto a follower, record demonstrations, plan action groups and train in MuJoCo. Every connected arm can also stream to [Brewric](https://brewric.com) as a live ROS 2 MCAP.
 
-A professional web application and physics simulation environment designed for the **ThinkRobotics SO-ARM101 / SO-100 (Hugging Face LeRobot)** dual-arm robotic system.
+![Studio, light theme](docs/images/studio-overview.jpg)
 
-Supports **Leader-Follower (Bilateral Kinesthetic Teaching)**, **Initial Range & Zero Calibration**, **Direct Servo Control (Feetech STS3215 @ 1M baud)**, **Cartesian Coordinate Control (IK/FK)**, **Action Group Sequencing**, and **Real-Time MuJoCo 4.0.1 Physics Simulation Training**.
+Upstream: [armature-ai-labs/SO101-Studio](https://github.com/armature-ai-labs/SO101-Studio) by [Ronie Joseph](https://github.com/roniejosephv-star), Armature AI Labs. This branch is the Brewric lab's version of it. It adds two arm pairs, the SO-101 3D model, saved arm assignment, a guided calibrator, Brewric streaming, lab blocks and a light theme. License: [Apache 2.0](LICENSE).
 
----
-
-## 🚀 Quickstart
+## Quick start
 
 ```bash
-git clone https://github.com/armature-ai-labs/SO101-Studio.git
+git clone -b so101-studio https://github.com/Brewric/robot-lab.git SO101-Studio
 cd SO101-Studio
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt
 cp config/calibration.example.json config/calibration.json
-python server.py
-```
-
-Open **[http://localhost:8080](http://localhost:8080/)** in your browser.
-
----
-
-## 📸 Overview & Features
-
-Inspired by the NexARM Host PC software architecture shown in your screenshot:
-
-| Mode | Capability |
-| :--- | :--- |
-| **🎮 Joint & Servo Control** | Real-time direct control over Servos 1 to 6 (Shoulder Pan, Shoulder Lift, Elbow, Wrist Pitch, Wrist Roll, Gripper). Monitor raw ticks (0..4095), angular degrees, speed, acceleration, and torque toggles. |
-| **🔄 Leader-Follower Teleoperation** | Bilateral mirroring: Move the **Leader Arm** freely by hand (torque uncoupled/free-lead) while the **Follower Arm** tracks every gesture stiffly in real time (< 5ms latency). |
-| **📐 Coordinate Control (IK / FK)** | Cartesian jogging in X, Y, Z space with selectable step sizes (5mm, 10mm, 25mm), end-effector pose readouts, and gripper opening controls. |
-| **🎬 Action Group & Trajectory Planner** | Record waypoints step-by-step or capture full kinesthetic teaching trajectories. Export directly to **Hugging Face LeRobot Dataset** format (.json). |
-| **🤖 MuJoCo 4.0.1 Training Session** | High-fidelity MuJoCo MJCF physics model with table, target objects, and cameras. Run automated reinforcement learning / reaching policies, track live reward progression, target distance, and success rates. |
-| **⚡ Diagnostics & Bus Servo Tuning** | Feetech STS3215 bus voltage, operating temperature, PID parameters, and zero-calibration adjustments. |
-
----
-
-## 🛠️ System Architecture
-
-```
-Arm Mujoco training/
-├── mujoco_env/
-│   ├── models/
-│   │   └── so101/               # TheRobotStudio's SO-101 MJCF (so101_new_calib.xml), meshes, Apache-2.0
-│   ├── so100_env.py             # Gymnasium/MuJoCo simulation environment
-│   └── train_session.py         # Policy gradient reaching & training engine
-├── hardware/
-│   ├── feetech_protocol.py      # Feetech STS3215 1Mbps UART packet protocol
-│   └── arm_controller.py        # Bilateral Leader-Follower manager & safety clamp
-├── static/
-│   ├── index.html               # NexARM Dark UI single-page application
-│   ├── css/style.css            # Dark cyber-industrial styling
-│   └── js/
-│       ├── app.js               # Application coordinator & state sync
-│       ├── robot_3d.js          # Three.js 3D Digital Twin (Follower + Ghost Leader)
-│       └── web_serial.js        # Direct in-browser Web Serial API connector
-├── server.py                    # High-performance async web & WebSocket server
-├── start.sh                     # One-click startup script
-└── .venv/                       # Python 3.11 virtual environment (MuJoCo, NumPy, PySerial)
-```
-
----
-
-## 🚀 Quick Start Guide
-
-### 1. Launch the Application
-
-In your terminal, simply execute:
-```bash
 ./start.sh
 ```
-Or directly via the Python environment:
+
+Open http://localhost:8080. Without arms plugged in, the page runs on a simulated arm, so you can try every control safely.
+
+To use light mode, click the moon icon in the header, or open Settings and choose **Light**, **Dark** or **System**. The page remembers your choice.
+
+## Safety first
+
+- **E-STOP** (red, top right) turns torque off on every arm and blocks all movement until you clear it. If the page cannot confirm that a servo let go, it tells you to pull the 12 V lead.
+- **Connect never moves an arm.** Motors turn on only when you press a control that moves something.
+- Any control that makes an arm go limp asks you first, because the arm will drop under gravity. Hold it, then press OK.
+- **Only this computer controls the arms.** The server listens on `127.0.0.1`. If you set `SO101_HOST=0.0.0.0` to open it on the LAN, other computers can watch but cannot send commands.
+- To see what a control does and what it risks, hover over it (Settings > Explain on hover, on by default).
+
+## How to use the page
+
+### 1. Assign the boards (once per computer)
+
+![Settings](docs/images/studio-settings.jpg)
+
+Open **Settings** (gear icon, top right). In **Arm assignment**, pick which USB board is each arm: left leader, left follower, right leader and right follower.
+
+- If you don't know which board is which, press **Identify** and move one arm by hand for 8 seconds. Studio shows which board moved. It only reads the boards; no motor turns on.
+- Press **Save**. The assignment goes into `config/arm_assignment.json`, so every browser and every restart agrees on it.
+- **Connect all** connects every saved board that is plugged in.
+
+A red `missing` chip means that the saved board is not plugged in. When you open a row on a board that is saved as a different arm, Studio asks before it connects.
+
+### 2. Connect a pair
+
+The connection bar has one row per pair. The right pair shows first. Press **Add arm pair** to show the left pair.
+
+- In each row, pick a port in the leader and follower dropdowns (**Rescan** reads the USB list again), then press **Connect**. The dot turns green when the arm answers.
+- **Tabs control: Left | Right** (top of the side panel) picks the pair that the tabs act on. Sliders, mirroring, recording and tuning all go to that pair.
+
+### 3. Calibrate (Calibration & Range)
+
+1. Put the arm in the upright calibration pose and press **Set Mechanical Zero**.
+2. Press **Start Range Sweep**, move each joint by hand to both of its limits, then press **Stop & Commit Limits**.
+3. Press **Save & Commit All Calibration to EEPROM**.
+
+**Follower (Ink)** and **Leader (Amber)** select the arm that the live display shows.
+
+For LeRobot's calibration file, use the guided [calibrator](#calibrator) instead.
+
+### 4. Move joints by hand (Joint Control)
+
+![Joint control](docs/images/studio-joint-control.jpg)
+
+Each joint has a slider, `-5 -1 +1 +5` step buttons, its range and a torque toggle. The real follower moves as you drag. Each step starts from the last target, so presses add up and do not jump. **Torque ON** and **Torque FREE** at the top apply to the whole arm.
+
+### 5. Mirror and record (Leader-Follower)
+
+![Leader-follower](docs/images/studio-leader-follower.jpg)
+
+The chips beside **Enable Mirror** are the pre-flight checks. Mirroring starts only when all of them are green:
+
+| Chip | Green means |
+| :--- | :--- |
+| `Ldr` | The leader answers on all six joints. |
+| `Flw` | The follower answers on all six joints and has no servo error (error 32 = overload). |
+| `J1`–`J6` | The leader and the follower are within 18° on that joint, so the follower will not jump. |
+| `Stop` | Shows only while the E-STOP is latched or a range sweep is running. |
+
+If a joint chip is red, press **Align**. You get a live list of how to move the leader to match the follower, with the worst joint first, and arrows on the leader in the 3D view. Nothing moves when you use Align.
+
+Then press **Start Live Teleoperation** (or **Enable Mirror** in the bar). The follower eases onto the leader and then copies it. The panel shows the loop latency and the torque state of each arm.
+
+**Record Demonstration** captures the motion. **Export Hugging Face LeRobot Dataset** saves it as `.json`.
+
+### 6. Other tabs
+
+| Tab | What you do there |
+| :--- | :--- |
+| **Coordinate (IK)** | Jog the end effector in X, Y and Z in 5, 10 or 25 mm steps, or send a target coordinate. |
+| **Action Group** | Add the current pose as a step, then use **Run Sequence**, **Stop** or **Clear**. Save and load sequences as JSON. |
+| **MuJoCo Training** | Pick a benchmark task, then **Start Training**. You see the episode, success rate, tracking error and the reward curve. |
+| **Servo Tuning & PID** | Read and write PID gains, overload protection and the zero offset to the servo EEPROM. |
+
+![Action group](docs/images/studio-action-group.jpg)
+![MuJoCo training](docs/images/studio-mujoco.jpg)
+
+### 7. 3D view and cameras
+
+- **3D view.** It shows the selected pair's follower (solid) and its leader (ghost). **Perspective**, **Front**, **Top** and **Side** set the camera. Right-click for more options. Press `F` or the corner button for full screen, and `Esc` to leave.
+- **Cameras.** Press **Enable cameras**, pick a device for the **Scene** and **Wrist** tiles, then **Start**. Double-click a tile for full screen. **Snapshot** saves a PNG on this computer. Frames leave the page only while a lab block runs.
+
+## Calibrator
+
+![Calibrator](docs/images/calibrator.jpg)
+
+The calibrator is a guided, five-step web replacement for `lerobot-calibrate`. The steps are: pick the arm, safety, middle pose, range of motion, review and save. It writes the same servo registers and the same `~/.cache/huggingface/lerobot/calibration` files as LeRobot. It runs under LeRobot's venv on port 8090:
+
 ```bash
-.venv/bin/python server.py
+./calibrator/start.sh                    # real arms
+CALIBRATOR_FAKE=1 ./calibrator/start.sh  # simulated arms, temporary folder, Studio not contacted
 ```
 
-Open your browser to:
-**`http://localhost:8080`**
+Set `LEROBOT_PYTHON` if your LeRobot venv is not at `~/Personal/brewric-research/lab/lerobot-venv`.
 
-*(Google Chrome, Microsoft Edge, or Chromium-based browsers are recommended for direct Web Serial API hardware support).*
+## Streaming to Brewric and lab blocks
 
----
+```bash
+BREWRIC_URL=http://localhost:7070 ./start.sh
+```
 
-### 2. Connecting Your Hardware Arms
+With `BREWRIC_URL` set, each connected arm is written as a ROS 2 MCAP under the lab's data folder and streamed to Brewric. The 30 Hz control loop never waits on the network: if Brewric is down, the stream only falls behind. The writer comes from the lab recorder (`BREWRIC_RECORDER_DIR`).
 
-You can connect both arms using either **Direct Web Serial (in-browser)** or the **System Serial Port**:
+The **lab block panel** shows only with streaming on. It runs a hand-driven block from the lab plan on the selected pair, sends the camera frames into the block's MCAP, and scores attempts with the recorder's keys:
 
-1. **Leader Arm (Teacher/Passive)**:
-   - Connect the USB adapter for the Leader arm.
-   - In the top toolbar under **Leader Arm**, click **Web Serial** (to pair directly via browser) or select the serial port from the dropdown (e.g. `/dev/cu.usbserial-110` or `/dev/ttyACM1`) and click **Connect**.
-   - The Leader arm will automatically release torque so you can move it freely by hand.
+- the block's outcome keys, shown in the panel;
+- `space` restarts the clock;
+- `u` undoes;
+- `f` marks a fault;
+- `n` marks something unscripted;
+- `s` marks a sync point.
 
-2. **Follower Arm (Active/Actuated)**:
-   - Connect the USB adapter for the Follower arm.
-   - Under **Follower Arm**, select its port (or click **Web Serial**) and click **Connect**.
-   - The Follower arm will engage stiff holding torque to accurately execute movements.
+The block writes the same rows as `recorder.py`, so `review_block.py` reads Studio blocks unchanged.
 
-3. **Virtual / Simulator Mode**:
-   - If hardware is not plugged in, the system defaults to **Virtual Simulator (Mock)** mode, allowing you to test all kinematics, 3D digital twins, and MuJoCo simulation immediately!
+## Configuration
 
----
+| Variable | Default | Effect |
+| :--- | :--- | :--- |
+| `SO101_PORT` | `8080` | Port for Studio. |
+| `SO101_HOST` | `127.0.0.1` | Interface to listen on. LAN clients can only watch. |
+| `SO101_AUTOCONNECT` | off | Set to `1` to connect every assigned, plugged-in board at start. Connecting never moves an arm. |
+| `BREWRIC_URL` | unset | Brewric server to stream to. Also turns on lab blocks. |
+| `BREWRIC_RECORDER_DIR` | `~/Personal/brewric-research/lab/recorder` | Location of the lab recorder's writer and scorer. |
+| `CALIBRATOR_PORT`, `CALIBRATOR_HOST` | `8090`, `0.0.0.0` | Calibrator listen address. Control is still allowed only from this computer. |
+| `CALIBRATOR_FAKE` | off | Set to `1` for simulated arms. |
 
-### 3. Running Leader-Follower Teleoperation
+## Layout
 
-1. Switch to the **Leader-Follower** tab.
-2. Click **⚡ Enable Mirror (Leader ➔ Follower)**.
-3. Physically move the Leader arm: the 3D twin shows both the ghost leader arm and solid follower arm syncing in real time.
-4. Click **⏺ Record Trajectory** while performing a manipulation task.
-5. Click **💾 Export Hugging Face LeRobot Dataset** to save the recorded motion sequence.
+```
+server.py            aiohttp app: WebSocket control, pairs, E-STOP, LAN view-only
+arm_assignment.py    board-to-role map (config/arm_assignment.json) and the Identify motion check
+brewric_stream.py    per-arm ROS 2 MCAP writer and sender
+studio_blocks.py     lab blocks: plan, scoring keys, camera frames into the MCAP
+hardware/            Feetech STS3215 protocol and the leader-follower controller
+calibrator/          guided LeRobot calibration on :8090
+mujoco_env/          SO-101 MJCF model (TheRobotStudio, Apache-2.0), Gymnasium env, trainer
+static/              the page: index.html, css/, js/ (app, robot_3d, cameras, blocks, settings, theme)
+tests/               Python tests
+```
 
----
+## Tests
 
-### 4. Running a Training Session in MuJoCo
-
-1. Switch to the **MuJoCo Training** tab.
-2. Click **▶ Start Training Session**.
-3. Watch the simulated SO-100 arm iteratively train on goal-directed reaching and grasping.
-4. The live HUD displays:
-   - **Episode count** and **Success Rate (%)**
-   - **Episode Reward chart** plotted in real time
-   - **Distance to Target (m)** as the end-effector converges
-5. You can also teleoperate the MuJoCo simulated robot arm using your physical Leader arm or the UI sliders!
+```bash
+PYTHONPATH=.:.venv/lib/python3.12/site-packages uvx --python 3.12 pytest tests
+```
