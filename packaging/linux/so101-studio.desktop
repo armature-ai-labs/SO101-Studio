@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SO101 Studio
+Comment=Calibrate and teleoperate SO-101 arms and the AgileX Piper
+Exec="@APPDIR@/SO101 Studio"
+Icon=so101-studio
+Terminal=false
+Categories=Development;Science;Engineering;
+StartupWMClass=SO101 Studio

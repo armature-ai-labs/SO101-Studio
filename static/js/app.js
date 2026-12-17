@@ -43,6 +43,23 @@ function defaultTuning() {
   return t;
 }
 
+// Stands in for Robot3DViewer when WebGL can't start: every property and call is a harmless no-op.
+function inertViewer() {
+  const inert = new Proxy(function inert() {}, {
+    get: (_t, key) => (key === Symbol.toPrimitive ? () => '' : key === 'then' ? undefined : inert),
+    apply: () => inert,
+  });
+  return inert;
+}
+
+function showViewerUnavailable(canvas) {
+  const note = document.createElement('p');
+  note.className = 'viewer-unavailable';
+  note.setAttribute('role', 'status');
+  note.textContent = '3D view unavailable: this computer could not start WebGL. Every control, E-STOP included, still works.';
+  canvas?.parentElement?.append(note);
+}
+
 class AppState {
   constructor() {
     this.ws = null;
@@ -71,7 +88,15 @@ class AppState {
 
   init() {
     const canvas = document.getElementById('canvas3d');
-    this.viewer = new Robot3DViewer(canvas);
+    try {
+      this.viewer = new Robot3DViewer(canvas);
+    } catch (e) {
+      // No WebGL (GPU driver, VM, remote desktop): lose the 3D view, never the controls. Without this the
+      // throw ended init() here, so E-STOP, connect and every tab below were left with no handlers.
+      console.warn('3D view unavailable, Studio runs without it:', e);
+      this.viewer = inertViewer();
+      showViewerUnavailable(canvas);
+    }
     window.robotViewer = this.viewer;
 
     this.setupTabs();

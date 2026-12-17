@@ -704,7 +704,8 @@ async def local_origin_only(request, handler):
     return await handler(request)
 
 
-def init_app():
+def init_app(mount=None):
+    """mount(app), if given, adds routes ahead of the static catch-all (the desktop app's /api/desktop/*)."""
     app = web.Application(middlewares=[local_origin_only])
     app.router.add_get("/", index_handler)
     app.router.add_get("/ws/telemetry", websocket_handler)
@@ -741,6 +742,10 @@ def init_app():
     app.router.add_post("/api/piper/teleop", api_piper_teleop)
     if BREWRIC_URL:
         Blocks(lambda: streams, may_control).mount(app)   # before the static catch-all
+    if mount is not None:
+        mount(app)
+    else:   # plain Studio: static/js/desktop.js asks, and gets a quiet "no" instead of a 404 in the console
+        app.router.add_get("/api/desktop/info", lambda request: web.json_response({"desktop": False}))
 
     app.router.add_static("/", path=static_dir, show_index=True)
     app.on_startup.append(start_background_tasks)

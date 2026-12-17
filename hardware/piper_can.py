@@ -5,6 +5,7 @@ import glob
 import logging
 import os
 import platform
+import sys
 import time
 
 log = logging.getLogger("so101.piper_can")
@@ -18,6 +19,10 @@ _PATCHED = False
 
 
 def _find_macos_libusb():
+    if getattr(sys, "frozen", False):   # the desktop app bundles libusb next to its other libraries
+        bundled = os.path.join(getattr(sys, "_MEIPASS", ""), "libusb-1.0.dylib")
+        if os.path.exists(bundled):
+            return bundled
     for path in _MACOS_LIBUSB_PATHS:
         if os.path.exists(path):
             return path
