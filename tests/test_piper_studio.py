@@ -260,3 +260,14 @@ def test_telemetry_does_no_bus_io(isolated_piper_mgr, monkeypatch):
     assert "can_ports" not in data
     assert set(data["leader"]["normalized"]) == {"shoulder_pan", "shoulder_lift", "elbow_flex", "elbow_roll",
                                                   "wrist_flex", "wrist_roll", "gripper"}
+
+
+def test_estop_button_answers_and_latches_the_piper(isolated_piper_mgr):
+    async def scenario(client):
+        res = await client.post("/api/estop", headers=LOCAL_PAGE)
+        assert res.status == 200
+        body = await res.json()
+        assert body["estopped"] and body["released"]["piper"] == {"piper": True}
+        assert isolated_piper_mgr.estopped
+        await client.post("/api/estop/reset", headers=LOCAL_PAGE)
+    run_client("127.0.0.1", scenario)
