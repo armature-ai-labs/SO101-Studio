@@ -44,6 +44,7 @@ const jointOf = (node) => node.closest('[id^="servo-card-"], [id^="calib-card-"]
 // An explanation is a string or a function of the matched element.
 const RULES = [
   // Header
+  ['#hardware-profile-select', 'Hardware profile: switch between two SO-ARM101 pairs and AgileX Piper (CAN) + 7-DOF Feetech Leader. Nothing moves when switching.'],
   ['.brand-badge, .brand-title', 'SO-ARM101 Studio: drive a leader arm (moved by hand) and a follower arm (copies it), with a simulator alongside.'],
   ['.tab-btn[data-tab="tab-calib"]', 'Calibration & Range: record each joint\'s zero point and how far it can move. Start here with a new arm.'],
   ['.tab-btn[data-tab="tab-servos"]', 'Joint Control: move each follower joint yourself with sliders. The real arm moves as you drag.'],
@@ -236,6 +237,22 @@ const RULES = [
   ['#ws-status', 'Live link between this page and the Studio server. "Reconnecting" means readings are stale and buttons may not reach the arms.'],
   ['.footer-items > span:first-child', 'The physics simulator running beside the real arms.'],
   ['.footer-items > span:last-child', 'Arm model and its motors: Feetech STS3215 servos on a 1 Mbps serial cable.'],
+
+  // AgileX Piper + 7-DOF Leader
+  ['#piper-can-badge', 'Live CAN bus frequency, controller mode, and error code from AgileX Piper.'],
+  ['#btn-piper-view-follower', 'Shows live AgileX Piper joint degrees, radians, and zero-alignment bars below. Display only; nothing moves.'],
+  ['#btn-piper-view-leader', 'Shows the 7-DOF Feetech leader ticks, normalized range, and sweep calibration below. Display only; nothing moves.'],
+  ['#btn-piper-clear-err', 'Sends JointConfig(clear_err=0xAE) to clear Piper joint fault codes.'],
+  ['#btn-piper-zero-all', 'Writes permanent mechanical zero offsets (0xAE) to Piper flash for joints 1–6. Only run when joints are aligned to zero marks (<= 5°).'],
+  ['#btn-piper-zero-one', 'Writes permanent mechanical zero offset (0xAE) to Piper flash for the selected joint only.'],
+  ['#btn-piper-ldr-neutral', 'Records the current 7-DOF leader pose as its software neutral tick reference. Nothing is written to servo EEPROM.'],
+  ['#btn-piper-ldr-sweep-start', 'Starts recording min/max tick limits while you move all 7 leader joints by hand.'],
+  ['#btn-piper-ldr-sweep-stop', 'Stops recording the 7-DOF leader range sweep and applies the measured min/max bounds.'],
+  ['#btn-piper-ldr-save', 'Saves the 7-DOF leader neutral pose and min/max ranges to config/piper_leader_calibration.json.'],
+  ['#btn-piper-enable', 'Enables AgileX Piper motors and switches into CAN MOVE_J position mode at the selected speed.'],
+  ['#btn-piper-disable', 'Disables AgileX Piper motors; the arm drops under gravity, so support it first.'],
+  ['#btn-piper-teleop-toggle', 'Starts or stops live 7-DOF Leader -> AgileX Piper teleoperation with a 2.0s soft-start ramp and EMA smoothing.'],
+  ['.piper-zero-track', 'Live joint offset from 0° (-180° to +180°). Green means within ±2° of mechanical zero; amber means within ±10°.'],
 ];
 
 const tip = document.createElement('div');

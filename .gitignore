@@ -12,6 +12,7 @@ node_modules/
 
 # Hardware-specific local calibration
 config/calibration.json
+config/piper_leader_calibration.json
 
 # Generated test screenshots & logs
 tests/screenshots/

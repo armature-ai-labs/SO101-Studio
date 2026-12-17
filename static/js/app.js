@@ -3,6 +3,7 @@ import { BrowserWebSerial } from './web_serial.js';
 import { PAIR_LABELS, PAIRS_LEFT_TO_RIGHT, pairName } from './pairs.js';
 import { JOINTS, DEG_PER_TICK } from './joints.js';
 import { ASSIGNMENT_CHANGED_EVENT, fetchAssignment, roleFor, roleHolding, sameBoard, shortBoard } from './assignment.js';
+import { PiperStudioController } from './piper_ui.js';
 
 function degToTicks(deg) {
   return Math.max(0, Math.min(4095, Math.round(deg / DEG_PER_TICK + 2048)));
@@ -46,6 +47,8 @@ class AppState {
   constructor() {
     this.ws = null;
     this.viewer = null;
+    this.profile = 'so101';
+    this.piperUi = new PiperStudioController(this);
     this.activeTab = 'tab-calib';
     this.leaderSerial = new BrowserWebSerial('leader');
     this.followerSerial = new BrowserWebSerial('follower');
@@ -72,8 +75,10 @@ class AppState {
     window.robotViewer = this.viewer;
 
     this.setupTabs();
+    this.piperUi.ensureUI();
     this.setupPairRows();
     this.setupPairSelector();
+    this.setupProfileSwitch();
     this.setupCalibrationControls();
     this.setupServoCards();
     this.setupWebsocket();
@@ -162,7 +167,69 @@ class AppState {
       this.pairButtons[pair] = btn;
     }
     sidebar.prepend(bar);
+    this.pairSelectorBar = bar;
     this.selectPair(this.pair);
+  }
+
+  setupProfileSwitch() {
+    const select = document.getElementById('hardware-profile-select');
+    const requestProfile = async (profile) => {
+      try {
+        const res = await fetch('/api/profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile }),
+        });
+        const data = await res.json();
+        if (data.success) {
+          this.applyProfile(data.profile);
+          this.rescanPorts?.();
+        }
+      } catch (e) {
+        console.warn('Profile switch failed', e);
+      }
+    };
+    select?.addEventListener('change', () => requestProfile(select.value));
+    window.addEventListener('studio:profile-requested', (e) => requestProfile(e.detail.profile));
+    fetch('/api/profile')
+      .then(res => res.json())
+      .then(data => {
+        if (data.profile) this.applyProfile(data.profile);
+      })
+      .catch(() => {});
+  }
+
+  applyProfile(profile) {
+    const isPiper = profile === 'piper_7dof';
+    this.profile = isPiper ? 'piper_7dof' : 'so101';
+    const select = document.getElementById('hardware-profile-select');
+    if (select && select.value !== this.profile) select.value = this.profile;
+
+    document.querySelectorAll('.so101-only').forEach(el => { el.hidden = isPiper; });
+    document.querySelectorAll('.piper-only').forEach(el => { el.hidden = !isPiper; });
+    this.viewer?.setProfile?.(this.profile);
+
+    const rowA = document.querySelector('.connection-bar');
+    if (isPiper) {
+      setShown(this.pairRowB, false);
+      setShown(this.addPairBtn, false);
+      if (this.pairSelectorBar) this.pairSelectorBar.hidden = true;
+      if (rowA) {
+        rowA.querySelector('.label-leader').textContent = '7-DOF';
+        rowA.querySelector('.label-follower').textContent = 'Piper';
+      }
+      document.getElementById('leader-assign-chip')?.setAttribute('hidden', '');
+      document.getElementById('follower-assign-chip')?.setAttribute('hidden', '');
+    } else {
+      if (this.pairSelectorBar) this.pairSelectorBar.hidden = false;
+      this.setPairBExpanded(this.pairBExpanded);
+      if (rowA) {
+        rowA.querySelector('.label-leader').textContent = `${PAIR_LABELS.A.long} leader`;
+        rowA.querySelector('.label-follower').textContent = `${PAIR_LABELS.A.long} follower`;
+      }
+    }
+    this.rescanPorts?.();
+    window.dispatchEvent(new CustomEvent('studio:profile-changed', { detail: { profile: this.profile } }));
   }
 
   selectPair(pair) {
@@ -441,6 +508,23 @@ class AppState {
   }
 
   handleTelemetry(data) {
+    if (data.profile && data.profile !== this.profile) {
+      this.applyProfile(data.profile);
+    }
+    if (this.profile === 'piper_7dof' && data.piper) {
+      const p = data.piper;
+      this.showPairConnection('A', { leader: p.leader, follower: p.follower });
+      const latBadge = pairEl('latency-badge', 'A');
+      if (latBadge) latBadge.innerText = `Latency: ${p.latency_ms} ms`;
+      this.showPiperReadiness(p.readiness, p.mirroring, p.follower?.can_hz ?? 0);
+      const faults = [];
+      if (p.fault) faults.push(['A', p.fault]);
+      this.showSafetyState(data.estopped, faults);
+      this.piperUi.updateTelemetry(p);
+      this.viewer.updatePiperPose(p.follower, p.leader?.target_rad);
+      return;
+    }
+
     const pairsData = data.pairs || { A: data };
     const selected = pairsData[this.pair] || pairsData.A;
     for (const [pair, pd] of Object.entries(pairsData)) {
@@ -668,9 +752,14 @@ class AppState {
       button: pairEl(`btn-connect-${arm}`, pair),
     }))).filter(row => row.select);
     let detected = [];     // [{device, description}] from /api/ports
+    let canPorts = [];     // [{device, description}] from /api/ports
     let assignment = {};   // {role key: port or null}
 
     const showAssignmentChip = ({ role, select, chip }) => {
+      if (this.profile === 'piper_7dof') {
+        chip.hidden = true;
+        return;
+      }
       const board = assignment[role.key];
       const selected = select.value;
       const owner = selected ? roleHolding(assignment, selected) : null;
@@ -695,6 +784,24 @@ class AppState {
       const { role, select, button } = row;
       const current = select.value;
       select.innerHTML = '';
+      if (this.profile === 'piper_7dof' && role.pair === 'A') {
+        const isLeader = role.arm === 'leader';
+        const list = isLeader ? detected : canPorts;
+        select.append(new Option(isLeader ? 'Pick 7-DOF port' : 'Pick Piper CAN', ''));
+        list.forEach(p => {
+          const opt = new Option(`${p.device} (${p.description || (isLeader ? 'Serial' : 'CAN')})`, p.device);
+          opt.title = p.device;
+          select.append(opt);
+        });
+        select.append(new Option(isLeader ? 'Sim 7-DOF' : 'Sim Piper', isLeader ? 'SIM_LEADER_7DOF' : 'SIM_PIPER'));
+        if (current && [...select.options].some(o => o.value === current)) {
+          select.value = current;
+        } else if (list.length > 0) {
+          select.value = list[0].device;
+        }
+        showAssignmentChip(row);
+        return;
+      }
       if (detected.length === 0) {
         select.innerHTML = '<option value="">No physical USB ports detected</option>';
       } else {
@@ -726,12 +833,14 @@ class AppState {
       try {
         const [portData, saved] = await Promise.all([fetch('/api/ports').then(res => res.json()), fetchAssignment()]);
         detected = portData.ports ?? [];
+        canPorts = portData.can_ports ?? [];
         assignment = saved;
         portRows.forEach(row => fillSelect(row, false));
       } catch (e) {
         console.warn('Port scan failed', e);
       }
     };
+    this.rescanPorts = scan;
 
     window.addEventListener(ASSIGNMENT_CHANGED_EVENT, (event) => {
       assignment = event.detail.assignment;
@@ -750,7 +859,8 @@ class AppState {
         buttonEl.disabled = true;
         buttonEl.innerText = 'Disconnecting...';
         try {
-          const res = await fetch('/api/disconnect', {
+          const isPiper = this.profile === 'piper_7dof' && pair === 'A';
+          const res = await fetch(isPiper ? '/api/piper/disconnect' : '/api/disconnect', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ arm: armKey, pair }),
@@ -780,7 +890,8 @@ class AppState {
           status.innerHTML = `<span class="status-dot"></span><span class="status-text">${armType}: Connecting...</span>`;
         }
         try {
-          const postConnect = (body) => fetch('/api/connect', {
+          const isPiper = this.profile === 'piper_7dof' && pair === 'A';
+          const postConnect = (body) => fetch(isPiper ? '/api/piper/connect' : '/api/connect', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -788,7 +899,7 @@ class AppState {
           const request = { arm: armKey, pair, port: port, baudrate: 1000000 };
           let d = await postConnect(request);
           // The board is saved as another role: connect it only after the operator says so.
-          if (d.assignment_conflict && confirm(`${d.message}\n\nConnect it as the ${roleFor(pair, armKey).label} anyway?`)) {
+          if (!isPiper && d.assignment_conflict && confirm(`${d.message}\n\nConnect it as the ${roleFor(pair, armKey).label} anyway?`)) {
             d = await postConnect({ ...request, override: true });
           }
           if (status) {
@@ -876,6 +987,34 @@ class AppState {
     if (btn) {
       btn.disabled = !mirroring && !r.ready;
       btn.title = r.ready || mirroring ? '' : 'Not ready: every check must be green';
+    }
+  }
+
+  showPiperReadiness(r, mirroring, canHz) {
+    const box = pairEl('mirror-readiness', 'A');
+    const btn = pairEl('btn-toggle-mirror', 'A');
+    if (box && r) {
+      const icon = ok => ok ? CHECK_ICON : CROSS_ICON;
+      const chip = (label, ok, title) =>
+        `<span class="ready-chip ${ok ? 'is-ok' : 'is-bad'}" title="${title}">${icon(ok)}${label}</span>`;
+      const parts = [
+        chip('Ldr', r.checks.leader, r.checks.leader ? '7-DOF leader answering on all 7 joints' : '7-DOF leader not connected or stale'),
+        chip('Flw', r.checks.follower, r.checks.follower ? `Piper CAN online (${canHz} Hz)` : 'Piper CAN not receiving live frames or has fault'),
+      ];
+      if (!r.checks.estop_clear) parts.push(chip('Stop', false, 'E-stop latched or leader sweep active'));
+      for (const [jid, ok] of Object.entries(r.aligned || {})) {
+        const deg = r.joint_offsets_deg?.[jid] ?? 0;
+        parts.push(chip(`J${jid}`, ok, ok ? `Joint ${jid} aligned (${deg}° apart)` : `Joint ${jid}: ${deg}° off Piper`));
+      }
+      this.setPanelHtml(box, parts.join(''));
+      box.dataset.ready = r.ready ? 'yes' : 'no';
+    }
+    if (btn) {
+      const txt = mirroring ? 'Disable Mirror' : 'Enable Mirror';
+      const cls = mirroring ? 'btn-small btn-amber' : 'btn-small btn-outline';
+      if (btn.innerText !== txt) btn.innerText = txt;
+      if (btn.className !== cls) btn.className = cls;
+      btn.disabled = !mirroring && !r?.ready;
     }
   }
 
@@ -1019,6 +1158,10 @@ class AppState {
 
   setupTeleopControls() {
     const toggleMirror = async (pair) => {
+      if (this.profile === 'piper_7dof' && pair === 'A') {
+        await this.piperUi.toggleTeleop();
+        return;
+      }
       const res = await fetch('/api/teleoperation/toggle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1374,6 +1517,10 @@ class AppState {
 
   setupGlobalControls() {
     document.getElementById('btn-home-all').addEventListener('click', () => {
+      if (this.profile === 'piper_7dof') {
+        for (let jid = 1; jid <= 7; jid++) this.piperUi.sendJointGoal(jid, 0);
+        return;
+      }
       JOINTS.forEach(j => {
         const slider = document.getElementById(`servo-slider-${j.id}`);
         if (slider) slider.value = j.defaultDeg;
