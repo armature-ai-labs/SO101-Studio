@@ -19,6 +19,14 @@ dependencies = [
   "websockets>=12.0",
 ]
 
+[project.optional-dependencies]
+piper = [
+  "piper_sdk>=0.6.0",
+  "python-can>=4.0.0",
+  "gs_usb>=0.3.0",
+  "pyusb>=1.2.0",
+]
+
 [project.urls]
 Homepage = "https://github.com/armature-ai-labs/SO101-Studio"
 Repository = "https://github.com/armature-ai-labs/SO101-Studio.git"

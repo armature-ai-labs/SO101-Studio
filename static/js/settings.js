@@ -289,8 +289,36 @@ function buildAssignmentSection() {
   return { section, refresh };
 }
 
+function buildProfileSection() {
+  const section = el('section', 'settings-section');
+  section.setAttribute('aria-labelledby', 'settings-profile-title');
+  const title = el('h3', 'settings-section-title', 'Hardware profile');
+  title.id = 'settings-profile-title';
+  const group = el('fieldset', 'settings-theme');
+  group.append(el('legend', '', 'Hardware profile'));
+  for (const [value, labelText] of [['so101', 'SO-ARM101 (Dual Pair)'], ['piper_7dof', 'AgileX Piper + 7-DOF']]) {
+    const label = el('label', '', labelText);
+    const radio = el('input');
+    Object.assign(radio, { type: 'radio', name: 'studio-profile', value });
+    radio.addEventListener('change', () => {
+      window.dispatchEvent(new CustomEvent('studio:profile-requested', { detail: { profile: value } }));
+    });
+    label.prepend(radio);
+    group.append(label);
+  }
+  const description = el('p', 'settings-theme-desc', 'Switch between dual SO-ARM101 pairs and AgileX Piper (CAN) + 7-DOF Feetech Leader.');
+  section.append(title, group, description);
+  return section;
+}
+
 function syncThemeChoice(dialog) {
   const radio = dialog.querySelector(`input[name="studio-theme"][value="${getTheme()}"]`);
+  if (radio) radio.checked = true;
+}
+
+function syncProfileChoice(dialog) {
+  const current = document.getElementById('hardware-profile-select')?.value || 'so101';
+  const radio = dialog.querySelector(`input[name="studio-profile"][value="${current}"]`);
   if (radio) radio.checked = true;
 }
 
@@ -316,7 +344,7 @@ function buildDialog() {
   section.append(sectionTitle, ...FLAGS.map(buildFlagRow));
 
   const assignment = buildAssignmentSection();
-  inner.append(head, buildThemeSection(), assignment.section, section);
+  inner.append(head, buildProfileSection(), buildThemeSection(), assignment.section, section);
   dialog.append(inner);
   dialog.refreshAssignment = assignment.refresh;
   // The inner wrapper fills the panel, so a click whose target is the dialog itself landed on the backdrop.
@@ -346,10 +374,12 @@ function init() {
       toggle.checked = getFlag(toggle.id.replace(/^flag-/, ''));
     }
     syncThemeChoice(dialog);
+    syncProfileChoice(dialog);
     dialog.refreshAssignment();
     dialog.showModal();
     button.setAttribute('aria-expanded', 'true');
   });
+  window.addEventListener('studio:profile-changed', () => syncProfileChoice(dialog));
   window.addEventListener(THEME_CHANGED_EVENT, () => syncThemeChoice(dialog));
   dialog.addEventListener('close', () => {
     button.setAttribute('aria-expanded', 'false');

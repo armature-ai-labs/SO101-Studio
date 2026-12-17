@@ -136,6 +136,18 @@ The **lab block panel** shows only with streaming on. It runs a hand-driven bloc
 
 The block writes the same rows as `recorder.py`, so `review_block.py` reads Studio blocks unchanged.
 
+## AgileX Piper + 7-DOF Leader profile
+
+Studio includes a native **Piper + 7-DOF** hardware profile (selectable from the top-left header dropdown or **Settings > Hardware profile**) for calibrating and teleoperating an **AgileX Piper** (6-DOF + parallel gripper over `gs_usb` on macOS or `socketcan` on Linux) from a **7-DOF Feetech STS3215** leader arm (`ID 1..7`):
+
+```bash
+pip install -e ".[piper]"   # optional CAN dependencies (Virtual simulation works without them)
+```
+
+- **Piper Live Monitor & Zeroing (`Calibration & Range`):** Streams `deg` / `rad`, color-coded zero-alignment bars (`green <= ±2°`, `amber <= ±10°`), `CAN Hz`, controller mode, and fault code, with error clearing (`clear_err=0xAE`) and confirmation-guarded flash zeroing (`set_zero=0xAE`).
+- **7-DOF Leader Calibration:** Captures software neutral ticks (decoding STS3215 bit-15 sign-magnitude positions across `0`), runs a live min/max range sweep, and saves to `config/piper_leader_calibration.json`.
+- **Direct Control & Teleoperation:** Drives Piper joints at capped step rates or mirrors the 7-DOF leader with a 2.0 s soft-start ramp, EMA smoothing, readiness chips, and global E-STOP.
+
 ## Configuration
 
 | Variable | Default | Effect |

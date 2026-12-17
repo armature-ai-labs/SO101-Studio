@@ -5,6 +5,7 @@ import { THEME_CHANGED_EVENT } from './theme.js';
 import { PAIR_LABELS, pairName } from './pairs.js';
 import { jointById } from './joints.js';
 import { SO101_PARTS } from './so101_parts.js';
+import { buildProceduralPiperArm } from './piper_model.js';
 import { openSceneMenu } from './scene_menu.js';
 
 const CLICK_SLOP_PX = 5;
@@ -191,6 +192,8 @@ export class Robot3DViewer {
     this.setupOpticalBreadboard();
 
     this.arms = {};
+    this.piperArms = {};
+    this.profile = 'so101';
     const savedSolid = saved.solid ?? {};
     for (const [key, kind, pair] of [['leader', 'leader', 'A'], ['follower', 'follower', 'A'], ['leaderB', 'leader', 'B'], ['followerB', 'follower', 'B']]) {
       const solid = typeof savedSolid[key] === 'boolean' ? savedSolid[key] : kind === 'follower';
@@ -460,6 +463,15 @@ export class Robot3DViewer {
       group.add(bodies[body]);
     }
     const parts = Object.fromEntries(ARM_BODIES.map(body => [body, []]));
+    if (key === 'leader' || key === 'follower') {
+      const piperRig = isLeader
+        ? buildProceduralPiperArm(this.matLeaderGhost, this.matLeaderGhost, key)
+        : buildProceduralPiperArm(this.matFollowerAccent, this.matCharcoal, key);
+      piperRig.root.position.set(home.x, this.tableHeight + this.pedestalHeight, home.z);
+      piperRig.root.visible = false;
+      group.add(piperRig.root);
+      this.piperArms[key] = piperRig;
+    }
     Object.assign(this.arms[key], { kind, pair, home, label, available: true, transforms: null, bodies, parts });
   }
 
@@ -799,6 +811,38 @@ export class Robot3DViewer {
     if (visible !== wasVisible && (this.armsSynced || !this.cameraRestored)) this.setView(this.viewName);
   }
 
+  setProfile(profile) {
+    const isPiper = profile === 'piper_7dof';
+    this.profile = isPiper ? 'piper_7dof' : 'so101';
+    const colors = readSceneColors();
+    for (const [key, arm] of Object.entries(this.arms)) {
+      for (const body of Object.values(arm.bodies)) body.visible = !isPiper;
+      if (this.piperArms[key]) this.piperArms[key].root.visible = isPiper;
+      if (key === 'leader' || key === 'follower') {
+        arm.available = true;
+        arm.label.userData.text = isPiper
+          ? (key === 'leader' ? '7-DOF' : 'Piper')
+          : `${PAIR_LABELS[arm.pair].short} ${arm.kind}`;
+        this.drawArmLabel(arm, colors);
+      }
+      if (key === 'leaderB' || key === 'followerB') {
+        arm.available = isPiper ? false : arm.available;
+      }
+      this.refreshArmVisibility(key);
+    }
+    this.setView(this.viewName);
+  }
+
+  updatePiperPose(followerState, leaderTargetRad) {
+    if (this.profile !== 'piper_7dof') return;
+    if (this.piperArms.follower && followerState) {
+      this.piperArms.follower.setPose(followerState.joints_rad, followerState.gripper_m);
+    }
+    if (this.piperArms.leader && leaderTargetRad) {
+      this.piperArms.leader.setPose(leaderTargetRad, leaderTargetRad.gripper);
+    }
+  }
+
   // Legacy fallback
   updatePhysicsBodyTransforms(bodyTransforms) {
     this.updateFollowerTransforms(bodyTransforms);
@@ -815,8 +859,9 @@ export class Robot3DViewer {
     const presetTarget = new THREE.Vector3(...preset.target);
     const viewOffset = new THREE.Vector3(...preset.position).sub(presetTarget);
     const target = presetTarget.sub(PRESET_FRAMED.center).add(shown.center);
+    const scale = (shown.radius / PRESET_FRAMED.radius) * (this.profile === 'piper_7dof' ? 1.55 : 1.0);
     this.controls.target.copy(target);
-    this.camera.position.copy(target).add(viewOffset.multiplyScalar(shown.radius / PRESET_FRAMED.radius));
+    this.camera.position.copy(target).add(viewOffset.multiplyScalar(scale));
     this.saveView();
   }
 

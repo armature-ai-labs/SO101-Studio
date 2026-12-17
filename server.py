@@ -16,6 +16,8 @@ import arm_assignment
 from calibrator.studio_link import port_holders
 from arm_assignment import same_device
 from hardware.arm_controller import LeaderFollowerManager, solve_analytical_ik, forward_kinematics
+from hardware.piper_can import list_can_ports
+from hardware.piper_controller import PiperTeleopManager, SIM_LEADER_7DOF_PORT, SIM_PIPER_PORT
 from mujoco_env.rl_pipeline import RLPipeline
 from mujoco_env.so100_env import deg_to_ticks, ticks_to_deg, JOINT_CONFIGS
 
@@ -24,6 +26,9 @@ static_dir = os.path.join(app_dir, "static")
 
 # Two independent leader->follower pairs. MuJoCo stays tied to pair A's follower; E-stop covers every pair.
 pairs = {name: LeaderFollowerManager(name) for name in ("A", "B")}
+piper_mgr = PiperTeleopManager()
+active_profile = "so101"
+VALID_PROFILES = ("so101", "piper_7dof")
 rl_pipe = RLPipeline()
 log = logging.getLogger("so101.server")
 BREWRIC_URL = os.environ.get("BREWRIC_URL")   # set to stream every connected arm to Brewric as ROS 2 MCAP
@@ -63,22 +68,35 @@ def real_arm_on(port):
             arm = arm_of(mgr, role)
             if arm.is_connected and not arm.is_mock and arm.port_name and same_device(arm.port_name, port):
                 return name, role, arm
+    if (
+        piper_mgr.leader.is_connected
+        and not piper_mgr.leader.is_mock
+        and piper_mgr.leader.port_name
+        and same_device(piper_mgr.leader.port_name, port)
+    ):
+        return "piper", "leader_7dof", piper_mgr.leader
     return None
 
 
 def port_holder(port):
     """'pair A follower' when a real serial port is already open on an arm, else None."""
     held = real_arm_on(port)
-    return f"pair {held[0]} {held[1]}" if held else None
+    if not held:
+        return None
+    if held[0] == "piper":
+        return "Piper 7-DOF leader"
+    return f"pair {held[0]} {held[1]}"
 
 
 def emergency_stop_all():
     """Global latch: every pair stops mirroring and releases torque on each connected arm."""
-    return {name: mgr.emergency_stop() for name, mgr in pairs.items()}
+    released = {name: mgr.emergency_stop() for name, mgr in pairs.items()}
+    released["piper"] = piper_mgr.emergency_stop()
+    return released
 
 
 def any_estopped():
-    return any(mgr.estopped for mgr in pairs.values())
+    return any(mgr.estopped for mgr in pairs.values()) or piper_mgr.estopped
 
 
 async def json_body(request):
@@ -240,9 +258,14 @@ async def broadcast_loop():
                 for mgr in pairs.values():
                     if mgr.is_mirroring:
                         mgr.stop_teleoperation(fault="Control page closed: mirroring stopped, follower holding")
+                if piper_mgr.is_mirroring:
+                    piper_mgr.stop_teleop(fault="Control page closed: Piper teleop stopped")
             # Step RL pipeline if active
             if rl_pipe.is_running:
                 rl_pipe.step()
+
+            if active_profile == "piper_7dof" and piper_mgr.has_connected_arm():
+                await asyncio.to_thread(piper_mgr.step)
 
             # Each pair has its own serial ports and bus lock, so their bus work runs side by side.
             # A pair with no connected arm does no bus work and reports its cached poses.
@@ -287,9 +310,11 @@ async def broadcast_loop():
             payload = json.dumps({
                 "type": "telemetry",
                 "timestamp": round(loop.time(), 3),
+                "profile": active_profile,
                 **telemetry_a,   # top-level fields stay pair A for clients that predate pair B
                 "estopped": any_estopped(),
                 "pairs": {"A": telemetry_a, "B": telemetry_b},
+                "piper": piper_mgr.telemetry(),
                 "mujoco": mujoco_state,
             })
 
@@ -308,7 +333,7 @@ async def broadcast_loop():
 # REST Endpoints. Every arm-specific endpoint takes "pair": "A" | "B" (default "A").
 async def api_list_ports(request):
     ports = LeaderFollowerManager.list_available_ports()
-    return web.json_response({"success": True, "ports": ports})
+    return web.json_response({"success": True, "ports": ports, "can_ports": list_can_ports()})
 
 async def api_connect_arm(request):
     data = await request.json()
@@ -400,7 +425,121 @@ async def api_estop(request):
 async def api_estop_reset(request):
     for mgr in pairs.values():
         mgr.reset_emergency_stop()
+    piper_mgr.reset_emergency_stop()
     return web.json_response({"success": True, "estopped": False})
+
+
+async def api_profile(request):
+    global active_profile
+    data = await json_body(request)
+    if "profile" not in data:
+        return web.json_response({"success": True, "profile": active_profile})
+    profile = str(data.get("profile"))
+    if profile not in VALID_PROFILES:
+        return web.json_response({"success": False, "message": f"Unknown profile {profile!r}."}, status=400)
+    if profile != active_profile and piper_mgr.is_mirroring:
+        piper_mgr.stop_teleop()
+    active_profile = profile
+    return web.json_response({"success": True, "profile": active_profile})
+
+
+async def api_piper_connect(request):
+    data = await json_body(request)
+    arm_type = data.get("arm", "follower")
+    port = data.get("port", "")
+    mock = bool(data.get("mock", False)) or port in (SIM_PIPER_PORT, SIM_LEADER_7DOF_PORT, "MOCK")
+    if arm_type == "leader":
+        if not mock and port:
+            held = port_holder(port)
+            if held and held != "Piper 7-DOF leader":
+                return web.json_response({"success": False, "message": f"{port} is already open as the {held}."})
+        ok, msg = await asyncio.to_thread(piper_mgr.leader.connect, port or SIM_LEADER_7DOF_PORT, 1000000, mock)
+        return web.json_response({"success": ok, "message": msg, "arm": "leader", "is_mock": piper_mgr.leader.is_mock})
+    if arm_type == "follower":
+        ok, msg = await asyncio.to_thread(piper_mgr.follower.connect, port or SIM_PIPER_PORT, 1000000, mock)
+        return web.json_response({"success": ok, "message": msg, "arm": "follower", "is_mock": piper_mgr.follower.is_mock})
+    return web.json_response({"success": False, "message": f"Unknown arm {arm_type!r}."}, status=400)
+
+
+async def api_piper_disconnect(request):
+    data = await json_body(request)
+    arm_type = data.get("arm", "follower")
+    if piper_mgr.is_mirroring:
+        piper_mgr.stop_teleop(fault=f"Piper {arm_type} disconnected: mirroring stopped")
+    if arm_type == "leader":
+        ok, msg = await asyncio.to_thread(piper_mgr.leader.disconnect)
+        return web.json_response({"success": ok, "message": msg, "arm": "leader"})
+    if arm_type == "follower":
+        ok, msg = await asyncio.to_thread(piper_mgr.follower.disconnect)
+        return web.json_response({"success": ok, "message": msg, "arm": "follower"})
+    return web.json_response({"success": False, "message": f"Unknown arm {arm_type!r}."}, status=400)
+
+
+async def api_piper_mode(request):
+    data = await json_body(request)
+    action = data.get("action", "enable")
+    if action == "disable":
+        ok, msg = await asyncio.to_thread(piper_mgr.follower.disable_motors)
+        return web.json_response({"success": ok, "message": msg, "enabled": piper_mgr.follower.enabled})
+    if any_estopped():
+        return web.json_response({"success": False, "message": "E-STOP is latched. Reset E-STOP first."}, status=409)
+    speed = int(data.get("speed", piper_mgr.follower.speed_pct))
+    ok, msg = await asyncio.to_thread(piper_mgr.follower.enable_can_control, speed)
+    return web.json_response({"success": ok, "message": msg, "enabled": piper_mgr.follower.enabled})
+
+
+async def api_piper_joint(request):
+    if any_estopped():
+        return web.json_response({"success": False, "message": "E-STOP is latched."}, status=409)
+    if piper_mgr.is_mirroring:
+        return web.json_response({"success": False, "message": "Stop teleoperation before moving individual joints."}, status=409)
+    data = await json_body(request)
+    joint_id = int(data.get("id", 1))
+    value = float(data.get("value", 0.0))
+    piper_mgr.follower.set_manual_goal(joint_id, value)
+    return web.json_response({"success": True, "id": joint_id, "value": value})
+
+
+async def api_piper_clear_err(request):
+    ok, msg = await asyncio.to_thread(piper_mgr.follower.clear_errors)
+    return web.json_response({"success": ok, "message": msg})
+
+
+async def api_piper_zero(request):
+    data = await json_body(request)
+    if not data.get("confirm"):
+        return web.json_response({"success": False, "message": "Confirmation required to write Piper flash zero."}, status=400)
+    if piper_mgr.is_mirroring:
+        return web.json_response({"success": False, "message": "Stop teleoperation before zero-calibrating Piper."}, status=409)
+    joints = data.get("joints") or [1, 2, 3, 4, 5, 6]
+    ok, msg = await asyncio.to_thread(piper_mgr.follower.set_zero, joints)
+    return web.json_response({"success": ok, "message": msg})
+
+
+async def api_piper_leader_calibrate(request):
+    data = await json_body(request)
+    action = data.get("action")
+    if action == "neutral":
+        return web.json_response(await asyncio.to_thread(piper_mgr.capture_leader_neutral))
+    if action == "sweep_start":
+        return web.json_response(await asyncio.to_thread(piper_mgr.start_leader_sweep))
+    if action == "sweep_stop":
+        return web.json_response(await asyncio.to_thread(piper_mgr.stop_leader_sweep))
+    if action == "save":
+        return web.json_response(await asyncio.to_thread(piper_mgr.save_leader_calibration))
+    return web.json_response({"success": False, "message": f"Unknown calibration action {action!r}."}, status=400)
+
+
+async def api_piper_teleop(request):
+    data = await json_body(request)
+    enable = bool(data.get("enable", not piper_mgr.is_mirroring))
+    if not enable:
+        msg = piper_mgr.stop_teleop()
+        return web.json_response({"success": True, "message": msg, "mirroring": False})
+    alpha = data.get("alpha")
+    speed = data.get("speed")
+    ok, msg = await asyncio.to_thread(piper_mgr.start_teleop, alpha, speed)
+    return web.json_response({"success": ok, "message": msg, "mirroring": piper_mgr.is_mirroring})
 
 async def api_record_toggle(request):
     data = await request.json()
@@ -589,6 +728,16 @@ def init_app():
     app.router.add_post("/api/calibration/zero", api_calibrate_zero)
     app.router.add_post("/api/calibration/range_sweep", api_range_sweep)
     app.router.add_post("/api/calibration/save", api_calibration_save)
+    app.router.add_post("/api/profile", api_profile)
+    app.router.add_get("/api/profile", api_profile)
+    app.router.add_post("/api/piper/connect", api_piper_connect)
+    app.router.add_post("/api/piper/disconnect", api_piper_disconnect)
+    app.router.add_post("/api/piper/mode", api_piper_mode)
+    app.router.add_post("/api/piper/joint", api_piper_joint)
+    app.router.add_post("/api/piper/clear_err", api_piper_clear_err)
+    app.router.add_post("/api/piper/zero", api_piper_zero)
+    app.router.add_post("/api/piper/leader/calibrate", api_piper_leader_calibrate)
+    app.router.add_post("/api/piper/teleop", api_piper_teleop)
     if BREWRIC_URL:
         Blocks(lambda: streams, may_control).mount(app)   # before the static catch-all
 

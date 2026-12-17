@@ -30,7 +30,10 @@
   <header>
     <div class="brand">
       <span class="brand-logo" role="img" aria-label="Armature AI Labs"></span>
-      <span class="brand-badge" aria-hidden="true">SO-ARM101</span>
+      <select id="hardware-profile-select" class="brand-profile-select" title="Switch hardware profile">
+        <option value="so101">SO-ARM101</option>
+        <option value="piper_7dof">Piper + 7-DOF</option>
+      </select>
       <h1 class="visually-hidden">SO-ARM101 Studio</h1>
     </div>
 
@@ -136,6 +139,7 @@
 
       <!-- ==================== TAB 0: INITIAL CALIBRATION & RANGE SETUP ==================== -->
       <div id="tab-calib" class="tab-pane active">
+        <div class="so101-only">
         <div class="pane-header">
           <span class="pane-title">Initial Calibration & Range Setup</span>
           <span class="status-pill status-connected">Step 1: Setup</span>
@@ -176,10 +180,12 @@
         <div class="row">
           <button id="btn-save-calib" class="btn-small btn-amber grow btn-tall">Save & Commit All Calibration to EEPROM</button>
         </div>
+        </div>
       </div>
 
       <!-- ==================== TAB 1: JOINT CONTROL ==================== -->
       <div id="tab-servos" class="tab-pane">
+        <div class="so101-only">
         <div class="pane-header">
           <span class="pane-title">Direct Servo Control (STS3215)</span>
           <div class="row">
@@ -191,10 +197,12 @@
         <div id="servo-container" class="servo-grid">
           <!-- 6 Servo Cards injected dynamically by app.js -->
         </div>
+        </div>
       </div>
 
       <!-- ==================== TAB 2: LEADER-FOLLOWER TELEOPERATION ==================== -->
       <div id="tab-teleop" class="tab-pane">
+        <div class="so101-only">
         <div class="pane-header">
           <span class="pane-title">Bilateral Leader-Follower Teleoperation</span>
         </div>
@@ -231,6 +239,7 @@
 
         <div class="row">
           <button id="btn-export-lerobot" class="btn-small btn-outline grow">Export Hugging Face LeRobot Dataset (.json)</button>
+        </div>
         </div>
       </div>
 
