@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SO101 Studio · Hardware check</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <script>(function(){var t='dark';try{t=localStorage.getItem('studio.theme')||'dark'}catch(e){}if(t==='system')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t==='light'?'light':'dark'})()</script>
+  <link rel="stylesheet" href="desktop.css">
+</head>
+<body>
+  <main class="fixit">
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <span id="kicker" class="kicker">Hardware check</span>
+      <h1 id="title">Checking…</h1>
+      <p id="lead" class="lead" style="max-width: 720px"></p>
+    </div>
+
+    <div id="box" class="box" hidden>
+      <span id="box-kicker" class="kicker">Run this</span>
+      <div class="cmd">
+        <code id="command"></code>
+        <button id="copy" class="iconbtn" type="button" aria-label="Copy command">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a1 1 0 0 1 1-1h9"></path></svg>
+        </button>
+      </div>
+      <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
+        <button id="run" class="btn primary" type="button" hidden></button>
+        <span id="after" class="lead" style="font-size: 11.5px"></span>
+      </div>
+      <p id="result" class="result" role="status" aria-live="polite"></p>
+    </div>
+
+    <div>
+      <span class="kicker" style="display: block; padding-bottom: 8px">Everything else</span>
+      <div id="others" class="list"></div>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <span id="platform-note" class="note"></span>
+    <a class="btn" href="start.html">Back</a>
+    <button id="again" class="btn" type="button">Check again</button>
+  </footer>
+
+  <script type="module" src="setup.js"></script>
+</body>
+</html>

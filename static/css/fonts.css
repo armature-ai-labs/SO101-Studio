@@ -1,0 +1,8 @@
+/* Studio's two typefaces, bundled so Studio (and the desktop app) works offline in the lab.
+   Both SIL Open Font License 1.1: see static/fonts/OFL-*.txt. Latin subset from @fontsource 5.3.1. */
+@font-face { font-family: "Space Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/space-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Space Mono"; font-style: italic; font-weight: 400; font-display: swap; src: url("../fonts/space-mono-latin-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Space Mono"; font-style: normal; font-weight: 700; font-display: swap; src: url("../fonts/space-mono-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Space Mono"; font-style: italic; font-weight: 700; font-display: swap; src: url("../fonts/space-mono-latin-700-italic.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/instrument-serif-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-style: italic; font-weight: 400; font-display: swap; src: url("../fonts/instrument-serif-latin-400-italic.woff2") format("woff2"); }

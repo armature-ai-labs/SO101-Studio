@@ -25,3 +25,7 @@ tests/screenshots/
 
 # Which USB board is which arm (seeded by arm_assignment.py)
 config/arm_assignment.json
+
+# Desktop app builds
+dist/
+build/

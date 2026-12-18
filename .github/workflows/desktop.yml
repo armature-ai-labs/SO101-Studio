@@ -1,0 +1,135 @@
+name: Desktop app
+
+# Builds SO101 Studio for macOS (Apple silicon), Windows and Linux, smoke-tests each frozen app, and uploads
+# the installers. A v* tag also attaches them to a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "packaging/**"
+      - "static/**"
+      - "server.py"
+      - "hardware/**"
+      - "requirements.txt"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macOS
+          - os: windows-latest
+            name: Windows
+          - os: ubuntu-22.04
+            name: Linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Version
+        shell: bash
+        run: echo "APP_VERSION=$(python -c 'import desktop; print(desktop.__version__)')" >> "$GITHUB_ENV"
+
+      - name: macOS libraries
+        if: runner.os == 'macOS'
+        run: |
+          brew install libusb
+          echo "LIBUSB_DYLIB=$(brew --prefix libusb)/lib/libusb-1.0.0.dylib" >> "$GITHUB_ENV"
+          ./packaging/macos/make_icns.sh
+
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        # libxcb-cursor0: Qt 6.5+ will not open a window without it, and many desktops lack it. Present at build
+        # time, PyInstaller bundles it with the app.
+        run: sudo apt-get update && sudo apt-get install -y libxcb-cursor0 libxkbcommon-x11-0 libegl1
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r desktop/requirements.txt pyinstaller pytest
+
+      - name: Tests
+        run: python -m pytest tests -q --ignore=tests/test_playwright_e2e.py --ignore=tests/test_studio_blocks.py
+
+      - name: Build
+        run: pyinstaller desktop/so101_studio.spec --noconfirm
+
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: '"dist/SO101 Studio.app/Contents/MacOS/SO101 Studio" --smoke-test'
+
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: '"dist/SO101 Studio/SO101 Studio" --smoke-test'
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # A windowed app has no console: its output goes to console.log in the data folder.
+          $env:SO101_DATA_DIR = "$env:RUNNER_TEMP\so101-smoke"
+          $p = Start-Process -FilePath "dist\SO101 Studio\SO101 Studio.exe" -ArgumentList "--smoke-test" -Wait -PassThru
+          Get-Content "$env:SO101_DATA_DIR\console.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p out
+          hdiutil create -volname "SO101 Studio" -srcfolder "dist/SO101 Studio.app" -ov -format UDZO \
+            "out/SO101-Studio-${APP_VERSION}-macOS-arm64.dmg"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:APP_VERSION" "/DSourceDir=$PWD\dist\SO101 Studio" packaging\windows\so101-studio.iss
+          New-Item -ItemType Directory -Force out | Out-Null
+          Move-Item "dist\SO101-Studio-$env:APP_VERSION-Windows-Setup.exe" out\
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          STAGE="SO101-Studio-${APP_VERSION}-Linux-x86_64"
+          mkdir -p "$STAGE/icons" out
+          cp -R "dist/SO101 Studio" "$STAGE/"
+          cp desktop/icons/icon-{16,32,64,128,256,512}.png "$STAGE/icons/"
+          cp packaging/linux/install.sh packaging/linux/so101-studio.desktop "$STAGE/"
+          tar -czf "out/$STAGE.tar.gz" "$STAGE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SO101-Studio-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          draft: true

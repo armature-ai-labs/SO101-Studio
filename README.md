@@ -148,12 +148,40 @@ pip install -e ".[piper]"   # optional CAN dependencies (Virtual simulation work
 - **7-DOF Leader Calibration:** Captures software neutral ticks (decoding STS3215 bit-15 sign-magnitude positions across `0`), runs a live min/max range sweep, and saves to `config/piper_leader_calibration.json`.
 - **Direct Control & Teleoperation:** Drives Piper joints at capped step rates or mirrors the 7-DOF leader with a 2.0 s soft-start ramp, EMA smoothing, readiness chips, and global E-STOP.
 
+## Desktop app
+
+SO101 Studio also comes as a desktop app for macOS (Apple silicon), Windows and Linux, so nobody has to set up Python. It is the same Studio in its own window, plus:
+
+- **Start window.** Pick SO-ARM101 pairs, Piper + 7-DOF, or simulation. A hardware check lists the boards, the CAN adapter, the SDK and calibration before anything opens. **Open in simulation** connects virtual arms for the chosen setup.
+- **Fix-it screen** for what the check finds: on Linux it can bring the Piper's CAN link up (it asks for your password) or show the exact command.
+- **Esc presses E-STOP** in any Studio window (not while a dialog is open), and **Studio › E-STOP** is in the menu.
+- **Settings:** skip the start window, keep the computer awake while an arm is connected, and let other computers watch (view only). Stopping mirroring when the window closes is locked on.
+- Calibration, arm assignment and settings live in your user data folder, so they survive reinstalling: `~/Library/Application Support/SO101 Studio` on macOS, `%LOCALAPPDATA%\Armature AI Labs\SO101 Studio` on Windows, `~/.local/share/SO101 Studio` on Linux.
+
+**Get it:** every pull request that touches the app builds all three on GitHub Actions (the **Desktop app** workflow's artifacts). A `v*` tag also attaches them to a draft release.
+
+- macOS: open the `.dmg` and drag **SO101 Studio** to Applications. The app isn't signed yet, so the first time, right-click it and choose **Open**.
+- Windows: run `SO101-Studio-…-Windows-Setup.exe` (no admin rights needed). SmartScreen may warn about an unsigned app: **More info › Run anyway**.
+- Linux: unpack the `.tar.gz` and run `./install.sh`. It adds a menu entry; `./install.sh --uninstall` removes it.
+
+**From source:**
+
+```bash
+.venv/bin/pip install -r requirements.txt -r desktop/requirements.txt
+.venv/bin/python -m desktop                 # the app
+.venv/bin/python -m desktop --serve-only    # the server alone, for a browser
+.venv/bin/pyinstaller desktop/so101_studio.spec --noconfirm   # build dist/SO101 Studio
+```
+
+The icon is drawn in `desktop/icons/icon_art.py`. After changing it, run `python desktop/icons/make_icons.py`.
+
 ## Configuration
 
 | Variable | Default | Effect |
 | :--- | :--- | :--- |
 | `SO101_PORT` | `8080` | Port for Studio. |
 | `SO101_HOST` | `127.0.0.1` | Interface to listen on. LAN clients can only watch. |
+| `SO101_CONFIG_DIR` | `config/` | Where calibration and arm assignment are saved (the desktop app uses your data folder). |
 | `SO101_AUTOCONNECT` | off | Set to `1` to connect every assigned, plugged-in board at start. Connecting never moves an arm. |
 | `BREWRIC_URL` | unset | Brewric server to stream to. Also turns on lab blocks. |
 | `BREWRIC_RECORDER_DIR` | `~/Personal/brewric-research/lab/recorder` | Location of the lab recorder's writer and scorer. |
@@ -171,6 +199,8 @@ hardware/            Feetech STS3215 protocol and the leader-follower controller
 calibrator/          guided LeRobot calibration on :8090
 mujoco_env/          SO-101 MJCF model (TheRobotStudio, Apache-2.0), Gymnasium env, trainer
 static/              the page: index.html, css/, js/ (app, robot_3d, cameras, blocks, settings, theme)
+desktop/             the desktop app: native window, start window, hardware check, settings, icons, PyInstaller spec
+packaging/           installers: Windows (Inno Setup), Linux (install.sh, .desktop), macOS icon
 tests/               Python tests
 ```
 

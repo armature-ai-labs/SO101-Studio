@@ -1,0 +1,13 @@
+# The desktop app, on top of requirements.txt. Install: pip install -r requirements.txt -r desktop/requirements.txt
+pywebview>=6.0,<7
+platformdirs>=4.0
+wakepy>=0.9
+# The Piper + 7-DOF profile, bundled so the app works without a separate install
+piper_sdk>=0.6.0
+python-can>=4.0.0
+gs_usb>=0.3.0
+pyusb>=1.2.0
+# Linux draws its window with Qt (macOS uses WebKit, Windows uses WebView2, both built in)
+PyQt6>=6.6; sys_platform == "linux"
+PyQt6-WebEngine>=6.6; sys_platform == "linux"
+qtpy>=2.4; sys_platform == "linux"

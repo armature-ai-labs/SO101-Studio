@@ -149,7 +149,9 @@ READ_TIMEOUT_S = 0.008        # one servo's reply window per READ transaction
 ANGLE_LIMITS_BYTES = 4        # Min Angle Limit (0x09, 2 bytes) then Max Angle Limit (0x0B, 2 bytes)
 LIMIT_READ_ATTEMPTS = 3
 FULL_RANGE = (TICKS_MIN, TICKS_MAX)
-CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config")
+# Calibration and arm assignment live here. The desktop app points SO101_CONFIG_DIR at the user's data folder,
+# since an installed app's own folder is read-only.
+CONFIG_DIR = os.environ.get("SO101_CONFIG_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config")
 
 # Servo health: one servo's Present_Load..Present_Current block per READ, a whole arm swept HEALTH_SWEEP_HZ times a second.
 HEALTH_SWEEP_HZ = 2

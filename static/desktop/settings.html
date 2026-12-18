@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SO101 Studio · Settings</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <script>(function(){var t='dark';try{t=localStorage.getItem('studio.theme')||'dark'}catch(e){}if(t==='system')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t==='light'?'light':'dark'})()</script>
+  <link rel="stylesheet" href="desktop.css">
+</head>
+<body>
+  <div class="settings">
+    <nav class="nav" aria-label="Settings sections">
+      <button type="button" data-section="general">General</button>
+      <button type="button" data-section="safety" aria-current="page">Safety</button>
+      <button type="button" data-section="network">Network</button>
+      <button type="button" data-section="files">Files &amp; data</button>
+      <button type="button" data-section="about">About</button>
+    </nav>
+
+    <main class="pane">
+      <section id="general" hidden>
+        <h1>General</h1>
+        <div class="row">
+          <div class="txt"><label for="open_last_profile">Skip the start window</label><span>Open the last setup you used straight away. The Studio menu still has the start window.</span></div>
+          <input id="open_last_profile" type="checkbox" data-setting="open_last_profile">
+        </div>
+      </section>
+
+      <section id="safety">
+        <h1>Safety</h1>
+        <div class="row">
+          <div class="txt"><label for="esc_estop">Esc presses E-STOP</label><span>In any Studio window. When a dialog is open, Esc closes the dialog instead.</span></div>
+          <input id="esc_estop" type="checkbox" data-setting="esc_estop">
+        </div>
+        <div class="row">
+          <div class="txt"><strong>E-STOP from the menu</strong><span>Works whichever Studio window is in front, even with the E-STOP button scrolled away.</span></div>
+          <span class="chip">Studio › E-STOP</span>
+        </div>
+        <div class="row">
+          <div class="txt"><label for="stop_mirroring_on_close">Stop mirroring when the window closes or Studio quits</label><span>Followers hold their last pose. Same rule as closing the control page.</span></div>
+          <input id="stop_mirroring_on_close" type="checkbox" checked disabled>
+        </div>
+        <div class="row">
+          <div class="txt"><label for="keep_awake">Keep the computer awake while an arm is connected</label><span>Sleep would cut the serial and CAN links in the middle of a move.</span></div>
+          <input id="keep_awake" type="checkbox" data-setting="keep_awake">
+        </div>
+        <div class="row">
+          <div class="txt"><strong>What E-STOP does to the Piper</strong><span>Releases its motors, the same as the SO-101 arms. The Piper then falls under its own weight, so keep the space below it clear.</span></div>
+          <span class="chip">Release motors</span>
+        </div>
+        <p class="fineprint">Stopping mirroring on close is locked on: it is part of how Studio keeps people safe, not a preference.</p>
+      </section>
+
+      <section id="network" hidden>
+        <h1>Network</h1>
+        <div class="row">
+          <div class="txt"><label for="allow_lan_viewers">Let other computers watch</label><span>View only: they see the arms and telemetry but can't move anything. Takes effect the next time Studio opens.</span></div>
+          <input id="allow_lan_viewers" type="checkbox" data-setting="allow_lan_viewers">
+        </div>
+        <div class="row">
+          <div class="txt"><label for="lan_port">Port for watchers</label><span>Other computers open http://this-computer:port. Without watchers, Studio picks a free port on its own.</span></div>
+          <input id="lan_port" type="number" min="1024" max="65535" data-setting="lan_port">
+        </div>
+        <p id="lan-now" class="fineprint"></p>
+      </section>
+
+      <section id="files" hidden>
+        <h1>Files &amp; data</h1>
+        <div class="row">
+          <div class="txt"><strong>Data folder</strong><span id="data-dir">…</span><span>Calibration, arm assignment and these settings live here, so reinstalling Studio keeps them.</span></div>
+          <button id="reveal" class="btn" type="button">Show folder</button>
+        </div>
+      </section>
+
+      <section id="about" hidden>
+        <h1>About</h1>
+        <div class="row">
+          <div class="txt"><strong id="version">SO101 Studio</strong><span>Armature AI Labs. Fonts: Space Mono and Instrument Serif, SIL Open Font License 1.1.</span></div>
+        </div>
+      </section>
+
+      <p id="saved" class="result" role="status" aria-live="polite"></p>
+    </main>
+  </div>
+  <script type="module" src="settings.js"></script>
+</body>
+</html>
