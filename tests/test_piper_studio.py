@@ -176,3 +176,98 @@ def test_server_profile_piper_routes_and_lan_security(isolated_piper_mgr):
             assert res.status == 403, f"LAN peer must be forbidden on {url}"
 
     run_client(LAN_PEER, lan_scenario)
+
+
+# ---------------------------------------------------------------- safety fixes
+from types import SimpleNamespace  # noqa: E402
+
+from hardware.piper_controller import PiperArmDevice  # noqa: E402
+
+
+class FakePiperSDK:
+    """C_PiperInterface_V2 stand-in: reports a pose, records the joint commands it is sent."""
+
+    def __init__(self, mdeg, hz=200.0):
+        self.mdeg, self.hz, self.sent = mdeg, hz, []
+
+    def GetArmJointMsgs(self):
+        js = SimpleNamespace(**{f"joint_{i}": v for i, v in enumerate(self.mdeg, start=1)})
+        return SimpleNamespace(joint_state=js, Hz=self.hz)
+
+    def GetArmGripperMsgs(self):
+        return SimpleNamespace(gripper_state=SimpleNamespace(grippers_angle=20_000, grippers_effort=0))
+
+    def GetArmStatus(self):
+        return SimpleNamespace(arm_status=SimpleNamespace(ctrl_mode=1, arm_status=0, err_code=0))
+
+    def JointCtrl(self, *mdegs):
+        self.sent.append(mdegs)
+
+    def EnableArm(self, **_):
+        pass
+
+    def MotionCtrl_2(self, **_):
+        pass
+
+    def GripperCtrl(self, **_):
+        pass
+
+
+def real_piper(sdk):
+    arm = PiperArmDevice()
+    arm.piper, arm.is_connected, arm.is_mock = sdk, True, False
+    return arm
+
+
+def test_nudging_one_joint_leaves_the_others_where_they_are():
+    # Shoulder raised, elbow bent: a 5 degree nudge on J1 used to command J2..J6 to zero.
+    pose = [0, 69_000, -57_000, 3_000, -20_000, 14_000]
+    sdk = FakePiperSDK(pose)
+    arm = real_piper(sdk)
+    ok, msg = arm.enable_can_control(30)
+    assert ok, msg
+    arm.set_manual_goal(1, 5.0)
+    arm.step_manual_goals()
+    first = sdk.sent[0]
+    assert all(abs(sent - held) <= 5 for sent, held in zip(first[1:], pose[1:]))   # mdeg, radian round trip
+    assert 0 < first[0] <= 5_000
+
+
+def test_enable_is_refused_without_live_piper_feedback():
+    arm = real_piper(FakePiperSDK([0] * 6, hz=0.0))
+    ok, msg = arm.enable_can_control(30)
+    assert not ok and "feedback" in msg
+    assert not arm.enabled
+
+
+def test_telemetry_does_no_bus_io(isolated_piper_mgr, monkeypatch):
+    mgr = isolated_piper_mgr
+    mgr.leader.connect(SIM_LEADER_7DOF_PORT, mock=True)
+    mgr.follower.connect(SIM_PIPER_PORT, mock=True)
+    mgr.step()
+    calls = {"leader": 0, "follower": 0}
+
+    def count(name, fn):
+        def wrapped(*a, **k):
+            calls[name] += 1
+            return fn(*a, **k)
+        return wrapped
+
+    monkeypatch.setattr(mgr.leader, "read_positions", count("leader", mgr.leader.read_positions))
+    monkeypatch.setattr(mgr.follower, "read_state", count("follower", mgr.follower.read_state))
+    data = mgr.telemetry()
+    assert calls == {"leader": 0, "follower": 0}
+    assert "can_ports" not in data
+    assert set(data["leader"]["normalized"]) == {"shoulder_pan", "shoulder_lift", "elbow_flex", "elbow_roll",
+                                                  "wrist_flex", "wrist_roll", "gripper"}
+
+
+def test_estop_button_answers_and_latches_the_piper(isolated_piper_mgr):
+    async def scenario(client):
+        res = await client.post("/api/estop", headers=LOCAL_PAGE)
+        assert res.status == 200
+        body = await res.json()
+        assert body["estopped"] and body["released"]["piper"] == {"piper": True}
+        assert isolated_piper_mgr.estopped
+        await client.post("/api/estop/reset", headers=LOCAL_PAGE)
+    run_client("127.0.0.1", scenario)

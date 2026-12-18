@@ -91,7 +91,7 @@ def port_holder(port):
 def emergency_stop_all():
     """Global latch: every pair stops mirroring and releases torque on each connected arm."""
     released = {name: mgr.emergency_stop() for name, mgr in pairs.items()}
-    released["piper"] = piper_mgr.emergency_stop()
+    released["piper"] = {"piper": piper_mgr.emergency_stop()}   # same {arm: released} shape as a pair
     return released
 
 
@@ -333,7 +333,8 @@ async def broadcast_loop():
 # REST Endpoints. Every arm-specific endpoint takes "pair": "A" | "B" (default "A").
 async def api_list_ports(request):
     ports = LeaderFollowerManager.list_available_ports()
-    return web.json_response({"success": True, "ports": ports, "can_ports": list_can_ports()})
+    can_ports = await asyncio.to_thread(list_can_ports)   # a USB scan on macOS: keep it off the event loop
+    return web.json_response({"success": True, "ports": ports, "can_ports": can_ports})
 
 async def api_connect_arm(request):
     data = await request.json()

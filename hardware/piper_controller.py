@@ -18,7 +18,7 @@ from hardware.feetech_protocol import (
     packet_set_torque,
     parse_response,
 )
-from hardware.piper_can import connect_piper_bus, list_can_ports
+from hardware.piper_can import connect_piper_bus
 
 log = logging.getLogger("so101.piper")
 
@@ -245,6 +245,10 @@ class PiperArmDevice:
                     log.debug("Piper read error: %s", exc)
             return self._snapshot_locked()
 
+    def _snapshot_unlocked(self) -> dict:
+        with self.lock:
+            return self._snapshot_locked()
+
     def _snapshot_locked(self) -> dict:
         return {
             "connected": self.is_connected,
@@ -271,9 +275,17 @@ class PiperArmDevice:
         return self.can_hz > 0 and (time.monotonic() - self.last_rx_at) <= 1.0
 
     def enable_can_control(self, speed_pct: int = 30) -> tuple[bool, str]:
+        # Every JointCtrl sends all six goals, so they must start where the arm is: seeded from 0 (or a stale
+        # teleop pose), the first one-joint move would swing every other joint there.
+        state = self.read_state()
         with self.lock:
             if not self.is_connected:
                 return False, "Piper is not connected."
+            if not self.is_mock and not (self.can_hz > 0 and time.monotonic() - self.last_rx_at <= 1.0):
+                return False, "No live joint feedback from the Piper, so Studio can't tell where it is. Check the CAN link."
+            self.manual_goals.clear()
+            self.target_rad = {i: state["joints_rad"][i] for i in range(1, 7)}
+            self.target_gripper_m = state["gripper_m"]
             self.speed_pct = max(1, min(100, int(speed_pct)))
             if self.is_mock:
                 self.enabled = True
@@ -491,8 +503,9 @@ class Leader7DofDevice:
         now = time.monotonic()
         return all((now - t) <= max_age_s for t in self.read_ok_at.values())
 
-    def normalized_action(self) -> dict[str, float]:
-        pos = self.read_positions()
+    def normalized_action(self, pos: dict[int, int] | None = None) -> dict[str, float]:
+        """Normalised action from pos (a reading already taken), else from a fresh bus read."""
+        pos = self.read_positions() if pos is None else pos
         cal_joints = self.calibration["joints"]
         return {
             f"{j['name']}.pos": normalize_7dof_tick(pos[j["id"]], cal_joints[j["name"]])
@@ -521,6 +534,8 @@ class PiperTeleopManager:
         self.latency_ms = 0.0
         self.mirror_started_at = 0.0
         self.mirror_start_pose: dict[str, float] = {}
+        self.last_leader_pos: dict[int, int] = dict(self.leader.positions)
+        self.last_follower_state: dict | None = None
 
     def has_connected_arm(self) -> bool:
         return self.leader.is_connected or self.follower.is_connected
@@ -529,6 +544,7 @@ class PiperTeleopManager:
         t0 = time.perf_counter()
         leader_pos = self.leader.read_positions()
         follower_state = self.follower.read_state()
+        self.last_leader_pos, self.last_follower_state = leader_pos, follower_state
 
         if self.is_sweeping:
             for sid, val in leader_pos.items():
@@ -540,7 +556,7 @@ class PiperTeleopManager:
             if not self.leader.fresh() or not self.follower.fresh() or self.follower.err_code != 0:
                 self.stop_teleop(fault="Live feed stale or Piper reported an error: mirroring stopped.")
             else:
-                action = self.leader.normalized_action()
+                action = self.leader.normalized_action(leader_pos)
                 targets = map_leader7dof_to_piper(action)
                 elapsed = time.monotonic() - self.mirror_started_at
                 blend = min(1.0, elapsed / SOFT_START_S) if SOFT_START_S > 0 else 1.0
@@ -560,7 +576,7 @@ class PiperTeleopManager:
         return leader_pos, follower_state
 
     def readiness(self, leader_pos: dict[int, int] | None = None, follower_state: dict | None = None) -> dict:
-        action = self.leader.normalized_action()
+        action = self.leader.normalized_action(leader_pos)
         leader_targets = map_leader7dof_to_piper(action)
         f_state = follower_state or self.follower.read_state()
         f_rad = f_state["joints_rad"]
@@ -666,9 +682,11 @@ class PiperTeleopManager:
             self.fault = None
 
     def telemetry(self) -> dict:
-        leader_pos = self.leader.read_positions() if self.leader.is_connected else dict(self.leader.positions)
-        follower_state = self.follower.read_state()
-        action = self.leader.normalized_action()
+        """Built from step()'s last readings, with no bus or USB I/O: server.py calls it on the event loop
+        every frame, where a 7-servo read (or a USB scan for CAN adapters) would stall the SO-101 pairs too."""
+        leader_pos = dict(self.last_leader_pos)
+        follower_state = self.last_follower_state or self.follower._snapshot_unlocked()
+        action = self.leader.normalized_action(leader_pos)
         leader_targets = map_leader7dof_to_piper(action)
         return {
             "leader": {
@@ -689,5 +707,4 @@ class PiperTeleopManager:
             "latency_ms": self.latency_ms,
             "alpha": self.smoother.alpha,
             "readiness": self.readiness(leader_pos, follower_state),
-            "can_ports": list_can_ports(),
         }
