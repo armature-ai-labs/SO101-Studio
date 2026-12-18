@@ -166,3 +166,14 @@ def test_config_dir_follows_the_environment(tmp_path):
     out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True,
                          env={**os.environ, "SO101_CONFIG_DIR": str(tmp_path)}).stdout.strip()
     assert out == str(tmp_path)
+
+
+def test_smoke_test_leaves_the_users_settings_alone(tmp_path, monkeypatch):
+    import subprocess
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    env = {k: v for k, v in os.environ.items() if k != "SO101_DATA_DIR"}
+    env["HOME"] = env["XDG_DATA_HOME"] = str(tmp_path)          # where the real data folder would be
+    out = subprocess.run([sys.executable, "-m", "desktop", "--smoke-test"], cwd=root, env=env,
+                         capture_output=True, text=True, timeout=120)
+    assert "SMOKE TEST PASSED" in out.stdout, out.stdout + out.stderr
+    assert not list(tmp_path.rglob("settings.json"))

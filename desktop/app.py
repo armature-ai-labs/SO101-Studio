@@ -328,6 +328,10 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=0, help="fixed port (default: a free one)")
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     args = parser.parse_args(argv)
+    if args.smoke_test and not os.environ.get("SO101_DATA_DIR"):
+        # A smoke test opens a setup, which saves it as the last one: keep that out of the user's real settings.
+        import tempfile
+        os.environ["SO101_DATA_DIR"] = tempfile.mkdtemp(prefix="so101-smoke-")
     handlers = [logging.FileHandler(paths.data_dir() / "studio.log", encoding="utf-8")]
     if sys.stdout is None:   # a windowed build on Windows has no console: print() would raise
         sys.stdout = sys.stderr = open(paths.data_dir() / "console.log", "a", encoding="utf-8", buffering=1)

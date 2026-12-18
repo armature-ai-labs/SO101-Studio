@@ -52,6 +52,7 @@ html[data-theme="light"] {
 html[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }   /* .btn and others set display, which would beat the attribute */
 html, body { height: 100%; margin: 0; }
 body {
   background: var(--canvas);
